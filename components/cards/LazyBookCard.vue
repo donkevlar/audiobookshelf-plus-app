@@ -70,10 +70,16 @@
       <span class="font-semibold text-white leading-none">{{ audibleRatingAverage }}</span>
     </div>
 
-    <!-- Personal Rating Badge -->
-    <div v-if="personalRating && !collapsedSeries && !isPodcast" class="absolute left-1.5 z-20 flex items-center gap-0.5 rounded px-1.5 py-0.5 bg-black/80 shadow pointer-events-none" :style="{ bottom: hasReadAlong ? '1.75rem' : '0.375rem', fontSize: Math.max(0.6, sizeMultiplier * 0.65) + 'rem' }">
-      <span class="material-symbols fill text-emerald-400 leading-none" :style="{ fontSize: Math.max(0.72, sizeMultiplier * 0.8) + 'rem' }">star</span>
-      <span class="font-semibold text-white leading-none">{{ personalRating }}</span>
+    <!-- Personal & Server Rating Badges -->
+    <div v-if="(personalRating || serverRatingAverage) && !collapsedSeries && !isPodcast" class="absolute left-1.5 z-20 flex items-center gap-1 pointer-events-none" :style="{ bottom: hasReadAlong ? '1.75rem' : '0.375rem', fontSize: Math.max(0.6, sizeMultiplier * 0.65) + 'rem' }">
+      <div v-if="personalRating" class="flex items-center gap-0.5 rounded px-1.5 py-0.5 bg-black/80 shadow">
+        <span class="material-symbols fill text-emerald-400 leading-none" :style="{ fontSize: Math.max(0.72, sizeMultiplier * 0.8) + 'rem' }">star</span>
+        <span class="font-semibold text-white leading-none">{{ personalRating }}</span>
+      </div>
+      <div v-if="serverRatingAverage" class="flex items-center gap-0.5 rounded px-1.5 py-0.5 bg-black/80 shadow">
+        <span class="material-symbols fill text-sky-400 leading-none" :style="{ fontSize: Math.max(0.72, sizeMultiplier * 0.8) + 'rem' }">star</span>
+        <span class="font-semibold text-white leading-none">{{ serverRatingAverage }}</span>
+      </div>
     </div>
 
     <!-- No progress shown for collapsed series in library -->
@@ -290,6 +296,11 @@ export default {
       const ratings = this.store?.state?.user?.user?.bookRatings || {}
       const val = Number(ratings[this.libraryItemId])
       return Number.isInteger(val) && val >= 1 && val <= 5 ? val : null
+    },
+    serverRatingAverage() {
+      const sr = this.libraryItem?.serverRating
+      if (!sr || !sr.numRatings || !(Number(sr.averageRating) > 0)) return null
+      return Number(sr.averageRating).toFixed(1)
     },
     recentEpisode() {
       // Only added to item when getting currently listening podcasts

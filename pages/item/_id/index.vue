@@ -35,8 +35,16 @@
           </div>
           <p v-if="subtitle" class="text-fg text-base">{{ subtitle }}</p>
           <div v-if="!isPodcast && !isLocal" class="flex flex-col items-center">
-            <widgets-audible-rating-badge :library-item="libraryItem" />
-            <widgets-personal-rating-stars :library-item-id="libraryItemId" />
+            <div class="flex flex-wrap items-center justify-center gap-1.5">
+              <widgets-audible-rating-badge :library-item="libraryItem" />
+              <div v-if="serverRating && serverRating.numRatings > 0" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/5 border border-border text-xs mt-1">
+                <span class="text-fg-muted">Server</span>
+                <span class="material-symbols fill text-sky-400 text-sm leading-none">star</span>
+                <span class="font-semibold text-fg">{{ Number(serverRating.averageRating).toFixed(1) }}</span>
+                <span class="text-fg-muted">({{ serverRating.numRatings }})</span>
+              </div>
+            </div>
+            <widgets-personal-rating-stars :library-item-id="libraryItemId" @server-rating-updated="onServerRatingUpdated" />
           </div>
         </div>
 
@@ -296,6 +304,10 @@ export default {
     },
     isLocal() {
       return this.libraryItem.isLocal
+    },
+    serverRating() {
+      const sr = this.libraryItem?.serverRating
+      return sr && sr.numRatings > 0 && Number(sr.averageRating) > 0 ? sr : null
     },
     hasLocal() {
       // Server library item has matching local library item
@@ -589,6 +601,11 @@ export default {
     }
   },
   methods: {
+    onServerRatingUpdated(serverRating) {
+      if (this.libraryItem) {
+        this.$set(this.libraryItem, 'serverRating', serverRating || null)
+      }
+    },
     clickMissingButton() {
       Dialog.alert({
         title: this.$strings.LabelMissing,

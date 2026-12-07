@@ -81,6 +81,10 @@ export default {
           value: 'audibleRating'
         },
         {
+          text: 'Server Rating',
+          value: 'serverRating'
+        },
+        {
           text: this.$strings.LabelRandomly,
           value: 'random'
         }

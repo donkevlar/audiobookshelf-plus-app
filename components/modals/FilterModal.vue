@@ -132,6 +132,11 @@ export default {
           sublist: true
         },
         {
+          text: 'Server Rating',
+          value: 'serverRating',
+          sublist: true
+        },
+        {
           text: 'Audible Rating',
           value: 'audibleRating',
           sublist: true
@@ -263,6 +268,16 @@ export default {
         { id: '4', name: '4.0+ Stars' },
         { id: '3.5', name: '3.5+ Stars' },
         { id: '3', name: '3.0+ Stars' },
+        { id: 'unrated', name: 'Unrated' }
+      ]
+    },
+    serverRating() {
+      return [
+        { id: '4.5', name: '4.5+ Stars' },
+        { id: '4', name: '4.0+ Stars' },
+        { id: '3.5', name: '3.5+ Stars' },
+        { id: '3', name: '3.0+ Stars' },
+        { id: 'rated', name: 'Rated' },
         { id: 'unrated', name: 'Unrated' }
       ]
     },
