@@ -257,6 +257,19 @@ export const mutations = {
   setServerConnectionConfig(state, serverConnectionConfig) {
     state.serverConnectionConfig = serverConnectionConfig
   },
+  setBookRating(state, { libraryItemId, rating }) {
+    if (!state.user || !libraryItemId) return
+    const nextRatings = { ...(state.user.bookRatings || {}) }
+    if (rating === null || rating === 0) {
+      delete nextRatings[libraryItemId]
+    } else {
+      nextRatings[libraryItemId] = rating
+    }
+    state.user = {
+      ...state.user,
+      bookRatings: nextRatings
+    }
+  },
   setSettings(state, settings) {
     if (!settings) return
     state.settings = settings

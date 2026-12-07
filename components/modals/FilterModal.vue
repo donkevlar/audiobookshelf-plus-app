@@ -127,6 +127,16 @@ export default {
           sublist: true
         },
         {
+          text: 'My Rating',
+          value: 'personalRating',
+          sublist: true
+        },
+        {
+          text: 'Audible Rating',
+          value: 'audibleRating',
+          sublist: true
+        },
+        {
           text: this.$strings.LabelEbooks,
           value: 'ebooks',
           sublist: true
@@ -232,6 +242,28 @@ export default {
           id: 'not-finished',
           name: this.$strings.LabelNotFinished
         }
+      ]
+    },
+    personalRating() {
+      return [
+        { id: '5', name: '5 Stars' },
+        { id: '4', name: '4 Stars' },
+        { id: '3', name: '3 Stars' },
+        { id: '2', name: '2 Stars' },
+        { id: '1', name: '1 Star' },
+        { id: '4plus', name: '4+ Stars' },
+        { id: '3plus', name: '3+ Stars' },
+        { id: 'rated', name: 'Rated' },
+        { id: 'unrated', name: 'Unrated' }
+      ]
+    },
+    audibleRating() {
+      return [
+        { id: '4.5', name: '4.5+ Stars' },
+        { id: '4', name: '4.0+ Stars' },
+        { id: '3.5', name: '3.5+ Stars' },
+        { id: '3', name: '3.0+ Stars' },
+        { id: 'unrated', name: 'Unrated' }
       ]
     },
     ebooks() {
