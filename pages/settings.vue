@@ -8,6 +8,12 @@
       </div>
       <p class="pl-4">{{ $strings.LabelUseBookshelfView }}</p>
     </div>
+    <div class="flex items-center py-3">
+      <div class="w-10 flex justify-center" @click.stop="toggleShowAudibleRatings">
+        <ui-toggle-switch :value="showAudibleRatingsLocal" class="pointer-events-none" />
+      </div>
+      <p class="pl-4">Show Audible Ratings</p>
+    </div>
     <!-- screen.orientation.lock not supported on iOS webview -->
     <div v-if="!isiOS" class="flex items-center py-3">
       <div class="w-10 flex justify-center" @click.stop="toggleLockOrientation">
@@ -591,6 +597,9 @@ export default {
     serverSettings() {
       return this.$store.state.serverSettings
     },
+    showAudibleRatingsLocal() {
+      return !this.$store.state.hideAudibleRatings
+    },
     allowUserColorOverride() {
       return this.serverSettings?.brandingAllowUserColorOverride !== false
     },
@@ -772,6 +781,9 @@ export default {
     },
     showAutoSleepTimerRewindOptions() {
       this.showAutoSleepTimerRewindLengthModal = true
+    },
+    toggleShowAudibleRatings() {
+      this.$store.commit('setHideAudibleRatings', this.showAudibleRatingsLocal)
     },
     showHapticFeedbackOptions() {
       this.moreMenuSetting = 'hapticFeedback'

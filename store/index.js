@@ -29,6 +29,7 @@ export const state = () => ({
   serverSettings: null,
   serverBranding: null,
   serverBrandingAddress: null,
+  hideAudibleRatings: typeof window !== 'undefined' && window.localStorage?.getItem('absPlusHideAudibleRatings') === '1',
   lastBookshelfScrollData: {},
   lastItemScrollData: {}
 })
@@ -65,6 +66,11 @@ export const getters = {
   getServerSetting: (state) => (key) => {
     if (!state.serverSettings) return null
     return state.serverSettings[key]
+  },
+  getShowAudibleRatings: (state) => {
+    if (state.hideAudibleRatings) return false
+    if (state.serverSettings && state.serverSettings.showAudibleRatings === false) return false
+    return true
   },
   getServerBranding: (state) => {
     return state.serverBranding || DEFAULT_BRANDING
@@ -235,5 +241,13 @@ export const mutations = {
   resetServerBranding(state) {
     state.serverBranding = null
     state.serverBrandingAddress = null
+  },
+  setHideAudibleRatings(state, val) {
+    state.hideAudibleRatings = !!val
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem('absPlusHideAudibleRatings', state.hideAudibleRatings ? '1' : '0')
+      }
+    } catch {}
   }
 }

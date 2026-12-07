@@ -34,6 +34,7 @@
             <widgets-abridged-indicator v-if="isAbridged" />
           </div>
           <p v-if="subtitle" class="text-fg text-base">{{ subtitle }}</p>
+          <widgets-audible-rating-badge v-if="!isPodcast && !isLocal" :library-item="libraryItem" />
         </div>
 
         <div v-if="hasLocal" class="mx-1">

@@ -64,6 +64,12 @@
       <span class="font-semibold text-white leading-none">EPUB3</span>
     </div>
 
+    <!-- Audible Rating Badge -->
+    <div v-if="audibleRatingAverage && !collapsedSeries && !isPodcast && !showPlayButton" class="absolute bottom-1.5 right-1.5 z-20 flex items-center gap-0.5 rounded px-1.5 py-0.5 bg-black/80 shadow pointer-events-none" :style="{ fontSize: Math.max(0.6, sizeMultiplier * 0.65) + 'rem' }">
+      <span class="material-symbols fill text-amber-400 leading-none" :style="{ fontSize: Math.max(0.72, sizeMultiplier * 0.8) + 'rem' }">star</span>
+      <span class="font-semibold text-white leading-none">{{ audibleRatingAverage }}</span>
+    </div>
+
     <!-- No progress shown for collapsed series in library -->
     <div v-if="!collapsedSeries && (!isPodcast || recentEpisode)" class="absolute bottom-0 left-0 h-1 max-w-full z-10 rounded-b box-shadow-progressbar" :class="itemIsFinished ? 'bg-success' : 'bg-yellow-400'" :style="{ width: width * userProgressPercent + 'px' }"></div>
 
@@ -268,6 +274,11 @@ export default {
     },
     seriesSequence() {
       return this.series?.sequence || null
+    },
+    audibleRatingAverage() {
+      if (!this.store?.getters['getShowAudibleRatings']) return null
+      const avg = this._libraryItem?.audibleRating?.averageRating
+      return avg && Number(avg) > 0 ? Number(avg).toFixed(1) : null
     },
     recentEpisode() {
       // Only added to item when getting currently listening podcasts
