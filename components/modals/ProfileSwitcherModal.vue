@@ -3,7 +3,9 @@
     <template #outer>
       <div class="absolute top-11 left-4 z-40" style="max-width: 80%">
         <p class="text-white text-2xl font-semibold truncate">
-          {{ viewMode === 'add' ? (reauthConfig ? `Sign in as ${reauthConfig.username}` : 'Add Profile') : "Who's listening?" }}
+          <template v-if="viewMode === 'pin'">Enter PIN</template>
+          <template v-else-if="viewMode === 'add'">{{ reauthConfig ? `Sign in as ${reauthConfig.username}` : 'Add Profile' }}</template>
+          <template v-else>Who's listening?</template>
         </p>
       </div>
     </template>
@@ -17,7 +19,7 @@
               {{ activeServerHost || 'Select a profile' }}
             </p>
             <button
-              v-if="allProfilesCount > 1"
+              v-if="allProfilesCount > 1 && !isCurrentUserPinLockedOut"
               type="button"
               class="text-xs font-medium px-2.5 py-1 rounded border transition-colors"
               :class="manageMode ? 'border-warning text-warning bg-warning/10' : 'border-border text-fg-muted'"
@@ -48,6 +50,22 @@
               >
                 <span class="text-2xl font-bold text-white tracking-wide select-none">
                   {{ getInitials(cfg.username) }}
+                </span>
+
+                <!-- Kid badge -->
+                <span
+                  v-if="isKidConfig(cfg)"
+                  class="absolute bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-bold uppercase text-yellow-300 leading-none"
+                >
+                  KIDS
+                </span>
+
+                <!-- PIN lock badge -->
+                <span
+                  v-if="!isCurrentConfig(cfg) && !manageMode && (isPinProtectedConfig(cfg) || isCurrentUserPinLockedOut)"
+                  class="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/65 text-white flex items-center justify-center"
+                >
+                  <span class="material-symbols text-xs leading-none">lock</span>
                 </span>
 
                 <!-- Active check badge -->
@@ -81,6 +99,7 @@
 
               <p class="mt-2 text-xs font-medium text-fg truncate w-full text-center">{{ cfg.username }}</p>
               <span v-if="isCurrentConfig(cfg)" class="text-[10px] font-semibold text-success">Active</span>
+              <span v-else-if="isKidConfig(cfg)" class="text-[10px] text-warning">Kid Profile</span>
             </div>
 
             <!-- Add Profile Tile (same server) -->
@@ -132,12 +151,93 @@
           </div>
 
           <div class="mt-5 pt-3 border-t border-border flex items-center justify-between">
-            <button type="button" class="text-xs text-fg-muted underline" @click="goToConnectPage">
+            <button v-if="!isCurrentUserPinLockedOut" type="button" class="text-xs text-fg-muted underline" @click="goToConnectPage">
               All Servers / SSO
             </button>
+            <span v-else class="text-[11px] text-fg-muted">Kid Mode PIN Lock active</span>
             <button type="button" class="text-xs text-fg-muted" @click="show = false">
               Close
             </button>
+          </div>
+        </div>
+
+        <!-- Touch PIN Keypad View -->
+        <div v-else-if="viewMode === 'pin'" class="text-center">
+          <button type="button" class="flex items-center text-xs text-fg-muted mb-3" @click="backToGrid">
+            <span class="material-symbols text-base mr-1">arrow_back</span>
+            Back to profiles
+          </button>
+
+          <div v-if="pendingPinConfig" class="flex flex-col items-center mb-3">
+            <div
+              class="w-14 h-14 rounded-xl flex items-center justify-center shadow mb-1.5"
+              :style="getAvatarStyle(pendingPinConfig.username)"
+            >
+              <span class="text-xl font-bold text-white select-none">{{ getInitials(pendingPinConfig.username) }}</span>
+            </div>
+            <p class="text-sm font-semibold text-fg">Switch to {{ pendingPinConfig.username }}</p>
+            <p class="text-xs text-fg-muted mt-0.5">Enter {{ pinOwnerLabel }} PIN (4–6 digits)</p>
+          </div>
+
+          <p v-if="error" class="mb-3 text-xs text-error bg-error/10 border border-error/30 rounded-md px-3 py-2">
+            {{ error }}
+          </p>
+
+          <!-- PIN Dots Display -->
+          <div class="flex items-center justify-center gap-2.5 my-3 h-8">
+            <span
+              v-for="idx in 6"
+              :key="idx"
+              class="w-3.5 h-3.5 rounded-full border transition-all"
+              :class="idx <= pinValue.length ? 'bg-accent border-accent scale-110' : idx <= 4 ? 'border-fg/40' : 'border-fg/15'"
+            />
+          </div>
+
+          <!-- Number Pad -->
+          <div class="grid grid-cols-3 gap-2 max-w-[230px] mx-auto mb-4">
+            <button
+              v-for="digit in ['1', '2', '3', '4', '5', '6', '7', '8', '9']"
+              :key="digit"
+              type="button"
+              :disabled="processing"
+              class="h-12 rounded-lg bg-primary/80 border border-border text-lg font-semibold text-fg active:bg-primary"
+              @click="appendPinDigit(digit)"
+            >
+              {{ digit }}
+            </button>
+            <button
+              type="button"
+              :disabled="processing"
+              class="h-12 rounded-lg bg-primary/30 border border-border text-xs text-fg-muted"
+              @click="pinValue = ''"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              :disabled="processing"
+              class="h-12 rounded-lg bg-primary/80 border border-border text-lg font-semibold text-fg active:bg-primary"
+              @click="appendPinDigit('0')"
+            >
+              0
+            </button>
+            <button
+              type="button"
+              :disabled="processing"
+              class="h-12 rounded-lg bg-primary/30 border border-border text-fg-muted flex items-center justify-center"
+              @click="pinValue = pinValue.slice(0, -1)"
+            >
+              <span class="material-symbols text-lg">backspace</span>
+            </button>
+          </div>
+
+          <div class="flex items-center justify-center gap-2">
+            <ui-btn type="button" color="primary" small :disabled="processing" @click="backToGrid">
+              {{ $strings.ButtonCancel }}
+            </ui-btn>
+            <ui-btn type="button" color="success" small :loading="processing" :disabled="pinValue.length < 4" @click="submitPinSwitch">
+              Unlock &amp; Switch
+            </ui-btn>
           </div>
         </div>
 
@@ -193,7 +293,7 @@
 
 <script>
 import { CapacitorHttp } from '@capacitor/core'
-import { getProfileAvatarStyle, getProfileInitials, groupConfigsByServer } from '@/plugins/profiles'
+import { getMobileProfileMetaMap, getProfileAvatarStyle, getProfileInitials, groupConfigsByServer, saveMobileProfileMeta } from '@/plugins/profiles'
 
 export default {
   data() {
@@ -206,7 +306,11 @@ export default {
       reauthConfig: null,
       formUsername: '',
       formPassword: '',
-      configs: []
+      pendingPinConfig: null,
+      pinOwnerLabel: 'Profile',
+      pinValue: '',
+      configs: [],
+      profileMetaMap: {}
     }
   },
   watch: {
@@ -227,6 +331,12 @@ export default {
     },
     networkConnected() {
       return this.$store.state.networkConnected
+    },
+    currentUser() {
+      return this.$store.state.user.user
+    },
+    isCurrentUserPinLockedOut() {
+      return Boolean(this.currentUser?.parentalControls?.enabled && this.currentUser?.parentalControls?.requirePinToSwitchOut)
     },
     activeConfig() {
       return this.$store.state.user.serverConnectionConfig
@@ -264,7 +374,23 @@ export default {
     isCurrentConfig(cfg) {
       return !!this.activeConfig && this.activeConfig.id === cfg.id
     },
+    isKidConfig(cfg) {
+      if (this.isCurrentConfig(cfg)) {
+        return Boolean(this.currentUser?.parentalControls?.enabled && this.currentUser?.parentalControls?.isKidProfile)
+      }
+      return Boolean(this.profileMetaMap[cfg.id]?.isKidProfile)
+    },
+    isPinProtectedConfig(cfg) {
+      if (this.isCurrentConfig(cfg)) {
+        return Boolean(this.currentUser?.requirePinOnSwitch)
+      }
+      return Boolean(this.profileMetaMap[cfg.id]?.requirePinOnSwitch)
+    },
     async loadConfigs() {
+      if (this.activeConfig?.id && this.currentUser) {
+        saveMobileProfileMeta(this.activeConfig.id, this.currentUser)
+      }
+      this.profileMetaMap = getMobileProfileMetaMap()
       const dd = await this.$db.getDeviceData()
       if (dd) {
         this.$store.commit('setDeviceData', dd)
@@ -280,6 +406,8 @@ export default {
       this.reauthConfig = null
       this.formUsername = ''
       this.formPassword = ''
+      this.pendingPinConfig = null
+      this.pinValue = ''
       this.switchingConfigId = null
       await this.loadConfigs()
     },
@@ -290,10 +418,24 @@ export default {
       this.formPassword = ''
       this.viewMode = 'add'
     },
+    openPinPrompt(cfg, ownerLabel = null) {
+      this.error = null
+      this.pendingPinConfig = cfg
+      this.pinOwnerLabel = ownerLabel || (this.isPinProtectedConfig(cfg) ? `${cfg.username}'s` : 'Parent')
+      this.pinValue = ''
+      this.viewMode = 'pin'
+    },
+    async appendPinDigit(digit) {
+      if (this.pinValue.length >= 6) return
+      await this.$hapticsImpact()
+      this.pinValue += digit
+    },
     backToGrid() {
       this.error = null
       this.reauthConfig = null
       this.formPassword = ''
+      this.pendingPinConfig = null
+      this.pinValue = ''
       this.viewMode = 'grid'
     },
     async onSelectProfile(cfg) {
@@ -309,22 +451,44 @@ export default {
         return
       }
 
+      if (this.isPinProtectedConfig(cfg)) {
+        this.openPinPrompt(cfg, `${cfg.username}'s`)
+        return
+      }
+
+      await this.executeSwitch(cfg, null)
+    },
+    async executeSwitch(cfg, pin = null) {
       this.error = null
       this.switchingConfigId = cfg.id
+      this.processing = Boolean(pin)
       try {
-        await this.$store.dispatch('user/switchProfile', cfg)
+        await this.$store.dispatch('user/switchProfile', { config: cfg, pin })
         this.$toast.success(`Switched to ${cfg.username}`)
         this.show = false
       } catch (err) {
         console.error('[ProfileSwitcherModal] Failed to switch profile', err)
-        if (err?.requiresReauth) {
+        if (err?.code === 'PROFILE_PIN_REQUIRED' || err?.code === 'INVALID_PROFILE_PIN') {
+          const owner = err.pinOwner === 'Parent' ? 'Parent' : `${err.pinOwner || cfg.username}'s`
+          this.openPinPrompt(cfg, owner)
+          if (err.code === 'INVALID_PROFILE_PIN') {
+            this.error = 'Incorrect PIN. Please try again.'
+          }
+        } else if (err?.code === 'PIN_RATE_LIMITED') {
+          this.error = err.message || 'Too many failed PIN attempts. Please wait.'
+        } else if (err?.requiresReauth) {
           this.openAddProfileForm(cfg)
         } else {
           this.error = err?.message || 'Failed to switch profile'
         }
       } finally {
         this.switchingConfigId = null
+        this.processing = false
       }
+    },
+    async submitPinSwitch() {
+      if (!this.pendingPinConfig || this.pinValue.length < 4) return
+      await this.executeSwitch(this.pendingPinConfig, this.pinValue)
     },
     async submitProfileLogin() {
       const targetAddress = this.reauthConfig?.address || this.activeServerAddress
@@ -373,7 +537,7 @@ export default {
           customHeaders
         }
 
-        await this.$store.dispatch('user/switchProfile', targetConfig)
+        await this.$store.dispatch('user/switchProfile', { config: targetConfig, justLoggedIn: true })
         this.$toast.success(`Switched to ${user.username}`)
         this.show = false
       } catch (err) {

@@ -18,6 +18,7 @@
 <script>
 import { CapacitorHttp } from '@capacitor/core'
 import { AbsDatabase, AbsLogger } from '@/plugins/capacitor'
+import { saveMobileProfileMeta } from '@/plugins/profiles'
 
 export default {
   data() {
@@ -251,6 +252,7 @@ export default {
       this.$store.commit('user/setUser', user)
       this.$store.commit('user/setAccessToken', serverConnectionConfig.token)
       this.$store.commit('user/setServerConnectionConfig', serverConnectionConfig)
+      saveMobileProfileMeta(serverConnectionConfig.id, user)
       this.$branding.applyFromServerSettings(serverSettings, serverConnectionConfig.address, user)
 
       this.$socket.connect(serverConnectionConfig.address, serverConnectionConfig.token)
@@ -414,7 +416,7 @@ export default {
       const targetConfig = (dd.serverConnectionConfigs || []).find((c) => c.id === targetConfigId)
       if (!targetConfig) return
       try {
-        await this.$store.dispatch('user/switchProfile', targetConfig)
+        await this.$store.dispatch('user/switchProfile', { config: targetConfig, justLoggedIn: true })
       } catch (err) {
         AbsLogger.error({ tag: 'default', message: `onNativeProfileSwitched failed: ${err?.message || err}` })
       }

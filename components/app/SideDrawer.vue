@@ -77,7 +77,7 @@
         <div class="flex items-center">
           <p class="text-xs">{{ $config.version }}</p>
           <div class="flex-grow" />
-          <div v-if="user" class="flex items-center" @click="disconnect">
+          <div v-if="user && !isPinLockedKidProfile" class="flex items-center" @click="disconnect">
             <p class="text-xs pr-2">{{ $strings.ButtonDisconnect }}</p>
             <i class="material-symbols text-sm -mb-0.5">cloud_off</i>
           </div>
@@ -146,6 +146,9 @@ export default {
     },
     userIsAdminOrUp() {
       return this.$store.getters['user/getIsAdminOrUp']
+    },
+    isPinLockedKidProfile() {
+      return Boolean(this.user?.parentalControls?.enabled && this.user?.parentalControls?.requirePinToSwitchOut)
     },
     navItems() {
       var items = [
@@ -217,11 +220,13 @@ export default {
           action: 'openWebClient'
         })
 
-        items.push({
-          icon: 'login',
-          text: this.$strings.ButtonSwitchServerUser,
-          action: 'logout'
-        })
+        if (!this.isPinLockedKidProfile) {
+          items.push({
+            icon: 'login',
+            text: this.$strings.ButtonSwitchServerUser,
+            action: 'logout'
+          })
+        }
       }
 
       return items

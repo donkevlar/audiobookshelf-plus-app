@@ -68,3 +68,29 @@ export function groupConfigsByServer(configs, activeConfig) {
 
   return { currentServer, otherServers }
 }
+
+const MOBILE_PROFILE_META_KEY = 'abs_mobile_profile_meta'
+
+export function getMobileProfileMetaMap() {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return {}
+    const raw = window.localStorage.getItem(MOBILE_PROFILE_META_KEY)
+    return raw ? JSON.parse(raw) || {} : {}
+  } catch {
+    return {}
+  }
+}
+
+export function saveMobileProfileMeta(configId, user) {
+  if (!configId || !user) return
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return
+    const map = getMobileProfileMetaMap()
+    map[configId] = {
+      isKidProfile: Boolean(user.parentalControls?.enabled && user.parentalControls?.isKidProfile),
+      requirePinOnSwitch: Boolean(user.requirePinOnSwitch),
+      requirePinToSwitchOut: Boolean(user.parentalControls?.enabled && user.parentalControls?.requirePinToSwitchOut)
+    }
+    window.localStorage.setItem(MOBILE_PROFILE_META_KEY, JSON.stringify(map))
+  } catch {}
+}

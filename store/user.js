@@ -1,6 +1,7 @@
 import { Browser } from '@capacitor/browser'
 import { AbsLogger } from '@/plugins/capacitor'
 import { CapacitorHttp } from '@capacitor/core'
+import { saveMobileProfileMeta } from '@/plugins/profiles'
 
 export const state = () => ({
   user: null,
@@ -227,18 +228,77 @@ export const actions = {
 
     return userResponseData.user.accessToken
   },
-  async switchProfile({ commit, rootGetters }, targetConfig) {
+  async switchProfile({ state, commit, rootGetters }, payload) {
+    const targetConfig = payload?.config ? payload.config : payload
+    const pin = payload?.pin || null
+    const skipPinCheck = Boolean(payload?.justLoggedIn)
+
     if (!targetConfig?.address) {
       throw new Error('Invalid server connection config')
     }
 
     const customHeaders = targetConfig.customHeaders || {}
+    const currentAccessToken = state.accessToken || null
     let authPayload = null
     let nextAccessToken = targetConfig.token
     let nextRefreshToken = targetConfig.refreshToken || null
 
-    // 1. Try existing access token via /api/authorize (fast path)
-    if (nextAccessToken) {
+    const storedRefreshToken = nextRefreshToken || (targetConfig.id ? await this.$db.getRefreshToken(targetConfig.id) : null)
+
+    // 1. Prefer /auth/refresh when switching between saved profiles so server-side Profile Switch PIN is enforced
+    if (storedRefreshToken && !skipPinCheck) {
+      const refreshHeaders = {
+        ...customHeaders,
+        'Content-Type': 'application/json',
+        'x-refresh-token': storedRefreshToken,
+        'x-profile-switch': 'true'
+      }
+      if (currentAccessToken) {
+        refreshHeaders['Authorization'] = `Bearer ${currentAccessToken}`
+      }
+      if (pin) {
+        refreshHeaders['x-profile-pin'] = String(pin).trim()
+      }
+
+      const refreshRes = await CapacitorHttp.post({
+        url: `${targetConfig.address}/auth/refresh`,
+        headers: refreshHeaders,
+        connectTimeout: 8000,
+        data: {}
+      }).catch((err) => {
+        console.error('[user] switchProfile /auth/refresh network error', err)
+        throw new Error('Unable to reach server')
+      })
+
+      if (refreshRes.status === 403 && (refreshRes.data?.code === 'PROFILE_PIN_REQUIRED' || refreshRes.data?.code === 'INVALID_PROFILE_PIN')) {
+        const err = new Error(refreshRes.data.error || 'Profile PIN required')
+        err.code = refreshRes.data.code
+        err.pinOwner = refreshRes.data.pinOwner || targetConfig.username
+        throw err
+      }
+      if (refreshRes.status === 429 && refreshRes.data?.code === 'PIN_RATE_LIMITED') {
+        const err = new Error(refreshRes.data.error || 'Too many failed PIN attempts. Please wait.')
+        err.code = 'PIN_RATE_LIMITED'
+        throw err
+      }
+      if (refreshRes.status === 200 && refreshRes.data?.user?.accessToken) {
+        authPayload = refreshRes.data
+        nextAccessToken = refreshRes.data.user.accessToken
+        nextRefreshToken = refreshRes.data.user.refreshToken || storedRefreshToken
+      } else if (refreshRes.status === 401) {
+        const err = new Error('Saved session expired. Please sign in again.')
+        err.requiresReauth = true
+        throw err
+      }
+    }
+
+    // 2. Fallback to /api/authorize for freshly logged-in configs or servers without refresh tokens
+    if (!authPayload) {
+      if (!nextAccessToken) {
+        const err = new Error('Saved session expired. Please sign in again.')
+        err.requiresReauth = true
+        throw err
+      }
       const authRes = await CapacitorHttp.post({
         url: `${targetConfig.address}/api/authorize`,
         headers: {
@@ -254,44 +314,11 @@ export const actions = {
 
       if (authRes?.status === 200 && authRes.data?.user) {
         authPayload = authRes.data
-      }
-    }
-
-    // 2. If access token expired or missing, rotate via stored refresh token
-    if (!authPayload) {
-      const storedRefreshToken = nextRefreshToken || (targetConfig.id ? await this.$db.getRefreshToken(targetConfig.id) : null)
-      if (!storedRefreshToken) {
+      } else {
         const err = new Error('Saved session expired. Please sign in again.')
         err.requiresReauth = true
         throw err
       }
-
-      const refreshRes = await CapacitorHttp.post({
-        url: `${targetConfig.address}/auth/refresh`,
-        headers: {
-          ...customHeaders,
-          'Content-Type': 'application/json',
-          'x-refresh-token': storedRefreshToken
-        },
-        connectTimeout: 8000,
-        data: {}
-      }).catch((err) => {
-        console.error('[user] switchProfile /auth/refresh network error', err)
-        throw new Error('Unable to reach server')
-      })
-
-      if (refreshRes.status === 401 || !refreshRes.data?.user?.accessToken) {
-        const err = new Error('Saved session expired. Please sign in again.')
-        err.requiresReauth = true
-        throw err
-      }
-      if (refreshRes.status >= 400) {
-        throw new Error(typeof refreshRes.data === 'string' ? refreshRes.data : `HTTP ${refreshRes.status}`)
-      }
-
-      authPayload = refreshRes.data
-      nextAccessToken = refreshRes.data.user.accessToken
-      nextRefreshToken = refreshRes.data.user.refreshToken || storedRefreshToken
     }
 
     const { user, userDefaultLibraryId, serverSettings, ereaderDevices } = authPayload
@@ -336,6 +363,7 @@ export const actions = {
     commit('setUser', user)
     commit('setAccessToken', savedConfig.token)
     commit('setServerConnectionConfig', savedConfig)
+    saveMobileProfileMeta(savedConfig.id, user)
 
     this.$branding.applyFromServerSettings(serverSettings, savedConfig.address, user)
     this.$socket.connect(savedConfig.address, savedConfig.token)
