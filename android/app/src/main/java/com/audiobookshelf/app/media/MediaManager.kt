@@ -145,28 +145,35 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
     }
   }
 
+  fun resetServerItemsForProfileSwitch() {
+    podcastEpisodeLibraryItemMap = mutableMapOf()
+    serverLibraries = listOf()
+    serverLibraryItems = mutableListOf()
+    cachedLibraryAuthors = hashMapOf()
+    cachedLibraryAuthorItems = hashMapOf()
+    cachedLibraryAuthorSeriesItems = hashMapOf()
+    cachedLibrarySeries = hashMapOf()
+    cachedLibrarySeriesItem = hashMapOf()
+    cachedLibraryCollections = hashMapOf()
+    cachedLibraryRecentShelves = hashMapOf()
+    cachedLibraryDiscovery = hashMapOf()
+    cachedLibraryPodcasts = hashMapOf()
+    isLibraryPodcastsCached = hashMapOf()
+    serverItemsInProgress = listOf()
+    serverUserMediaProgress = mutableListOf()
+    allLibraryPersonalizationsDone = false
+    libraryPersonalizationsDone = 0
+    serverConfigIdUsed = null
+    serverConfigLastPing = 0L
+  }
+
   fun checkResetServerItems():Boolean {
     // When opening android auto need to check if still connected to server
     //   and reset any server data already set
     val serverConnConfig = if (DeviceManager.isConnectedToServer) DeviceManager.serverConnectionConfig else DeviceManager.deviceData.getLastServerConnectionConfig()
 
     if (!DeviceManager.isConnectedToServer || !DeviceManager.checkConnectivity(ctx) || serverConnConfig == null || serverConnConfig.id != serverConfigIdUsed) {
-      podcastEpisodeLibraryItemMap = mutableMapOf()
-      serverLibraries = listOf()
-      serverLibraryItems = mutableListOf()
-      cachedLibraryAuthors = hashMapOf()
-      cachedLibraryAuthorItems = hashMapOf()
-      cachedLibraryAuthorSeriesItems = hashMapOf()
-      cachedLibrarySeries = hashMapOf()
-      cachedLibrarySeriesItem = hashMapOf()
-      cachedLibraryCollections = hashMapOf()
-      cachedLibraryRecentShelves = hashMapOf()
-      cachedLibraryDiscovery = hashMapOf()
-      cachedLibraryPodcasts = hashMapOf()
-      isLibraryPodcastsCached = hashMapOf()
-      serverItemsInProgress = listOf()
-      allLibraryPersonalizationsDone = false
-      libraryPersonalizationsDone = 0
+      resetServerItemsForProfileSwitch()
       return true
     }
     return false

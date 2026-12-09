@@ -452,7 +452,8 @@ export default {
         { id: 'series', label: 'Series', icon: 'view_column', description: 'Direct access to book series' },
         { id: 'authors', label: 'Authors', icon: 'person', description: 'Direct access to authors' },
         { id: 'collections', label: 'Collections', icon: 'collections_bookmark', description: 'Direct access to collections' },
-        { id: 'discover', label: 'Discover', icon: 'explore', description: 'Direct access to discovery picks' }
+        { id: 'discover', label: 'Discover', icon: 'explore', description: 'Direct access to discovery picks' },
+        { id: 'profiles', label: 'Profiles', icon: 'switch_account', description: 'Quickly switch between logged-in profiles' }
       ],
       theme: 'dark',
       lockCurrentOrientation: false,

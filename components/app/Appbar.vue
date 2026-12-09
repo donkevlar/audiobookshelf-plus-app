@@ -31,6 +31,17 @@
         <span class="material-symbols text-2xl leading-none">search</span>
       </nuxt-link>
 
+      <button
+        v-if="user"
+        type="button"
+        aria-label="Switch Profile"
+        class="relative w-8 h-8 mx-1.5 rounded-md flex items-center justify-center shadow-sm ring-1 ring-white/25 active:scale-95 transition-transform shrink-0"
+        :style="profileAvatarStyle"
+        @click="clickShowProfileSwitcher"
+      >
+        <span class="text-xs font-bold text-white tracking-wide select-none">{{ profileInitials }}</span>
+      </button>
+
       <button type="button" aria-label="Toggle side drawer" class="h-7 mx-1.5" @click="clickShowSideDrawer">
         <span class="material-symbols" style="font-size: 1.75rem">menu</span>
       </button>
@@ -40,6 +51,7 @@
 
 <script>
 import { AbsAudioPlayer } from '@/plugins/capacitor'
+import { getProfileAvatarStyle, getProfileInitials } from '@/plugins/profiles'
 
 export default {
   data() {
@@ -90,6 +102,12 @@ export default {
     username() {
       return this.user?.username || 'err'
     },
+    profileInitials() {
+      return getProfileInitials(this.username)
+    },
+    profileAvatarStyle() {
+      return getProfileAvatarStyle(this.username)
+    },
     isCasting() {
       return this.$store.state.isCasting
     }
@@ -107,6 +125,10 @@ export default {
     },
     clickShowSideDrawer() {
       this.$store.commit('setShowSideDrawer', true)
+    },
+    async clickShowProfileSwitcher() {
+      await this.$hapticsImpact()
+      this.$store.commit('setShowProfileSwitcherModal', true)
     },
     clickShowLibraryModal() {
       this.$store.commit('libraries/setShowModal', true)

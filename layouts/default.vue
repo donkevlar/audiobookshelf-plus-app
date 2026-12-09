@@ -2,10 +2,11 @@
   <div class="w-full layout-wrapper bg-bg">
     <app-appbar />
     <div id="content" class="overflow-hidden relative" :class="isPlayerOpen ? 'playerOpen' : ''">
-      <Nuxt :key="currentLang" />
+      <Nuxt :key="`${currentLang}_${activeUserId}`" />
     </div>
     <app-audio-player-container ref="streamContainer" />
     <modals-libraries-modal />
+    <modals-profile-switcher-modal />
     <modals-playlists-add-create-modal />
     <modals-select-local-folder-modal />
     <modals-rssfeeds-rss-feed-modal />
@@ -16,7 +17,7 @@
 
 <script>
 import { CapacitorHttp } from '@capacitor/core'
-import { AbsLogger } from '@/plugins/capacitor'
+import { AbsDatabase, AbsLogger } from '@/plugins/capacitor'
 
 export default {
   data() {
@@ -26,7 +27,8 @@ export default {
       disconnectTime: 0,
       socketDisconnectedTime: 0,
       timeLostFocus: 0,
-      currentLang: null
+      currentLang: null,
+      onProfileSwitchedListener: null
     }
   },
   watch: {
@@ -124,6 +126,9 @@ export default {
     },
     user() {
       return this.$store.state.user.user
+    },
+    activeUserId() {
+      return this.user?.id || ''
     },
     currentLibraryId() {
       return this.$store.state.libraries.currentLibraryId
@@ -390,11 +395,38 @@ export default {
       console.log('Changed lang', code)
       this.currentLang = code
       document.documentElement.lang = code
+    },
+    async onProfileSwitched() {
+      await this.initLibraries()
+      await this.syncLocalSessions(false)
+      if (this.$route.path !== '/bookshelf') {
+        this.$router.replace('/bookshelf')
+      }
+    },
+    async onNativeProfileSwitched(payload) {
+      const targetConfigId = payload?.serverConnectionConfigId
+      if (!targetConfigId) return
+      if (this.$store.state.user.serverConnectionConfig?.id === targetConfigId) return
+      AbsLogger.info({ tag: 'default', message: `onNativeProfileSwitched: Syncing UI to profile ${targetConfigId}` })
+      const dd = await this.$db.getDeviceData()
+      if (!dd) return
+      this.$store.commit('setDeviceData', dd)
+      const targetConfig = (dd.serverConnectionConfigs || []).find((c) => c.id === targetConfigId)
+      if (!targetConfig) return
+      try {
+        await this.$store.dispatch('user/switchProfile', targetConfig)
+      } catch (err) {
+        AbsLogger.error({ tag: 'default', message: `onNativeProfileSwitched failed: ${err?.message || err}` })
+      }
     }
   },
   async mounted() {
     this.$eventBus.$on('change-lang', this.changeLanguage)
+    this.$eventBus.$on('profile-switched', this.onProfileSwitched)
     document.addEventListener('visibilitychange', this.visibilityChanged)
+    if (AbsDatabase?.addListener) {
+      this.onProfileSwitchedListener = await AbsDatabase.addListener('onProfileSwitched', this.onNativeProfileSwitched)
+    }
 
     this.$socket.on('user_updated', this.userUpdated)
     this.$socket.on('user_media_progress_updated', this.userMediaProgressUpdated)
@@ -431,6 +463,8 @@ export default {
   },
   beforeDestroy() {
     this.$eventBus.$off('change-lang', this.changeLanguage)
+    this.$eventBus.$off('profile-switched', this.onProfileSwitched)
+    this.onProfileSwitchedListener?.remove()
     document.removeEventListener('visibilitychange', this.visibilityChanged)
     this.$socket.off('user_updated', this.userUpdated)
     this.$socket.off('user_media_progress_updated', this.userMediaProgressUpdated)

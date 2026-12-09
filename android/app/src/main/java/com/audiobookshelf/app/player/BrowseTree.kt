@@ -48,6 +48,42 @@ class BrowseTree(
       putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, getUriToDrawable(context, R.drawable.icon_library_folder).toString())
     }.build()
 
+    val profilesMetadata = MediaMetadataCompat.Builder().apply {
+      putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, PROFILES_ROOT)
+      putString(MediaMetadataCompat.METADATA_KEY_TITLE, "Profiles")
+      putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, getUriToDrawable(context, R.drawable.md_account_outline).toString())
+    }.build()
+
+    val savedConfigs = DeviceManager.deviceData.serverConnectionConfigs
+    val activeConfig = DeviceManager.serverConnectionConfig ?: DeviceManager.deviceData.getLastServerConnectionConfig()
+    val hasMultipleProfiles = savedConfigs.size > 1
+
+    // Populate Profiles list (current server profiles first, active profile first)
+    if (savedConfigs.isNotEmpty()) {
+      val activeAddr = activeConfig?.address?.trimEnd('/')?.lowercase() ?: ""
+      val sortedConfigs = savedConfigs.sortedWith(
+        compareByDescending<ServerConnectionConfig> { it.id == activeConfig?.id }
+          .thenByDescending { it.address.trimEnd('/').lowercase() == activeAddr }
+          .thenBy { it.username.lowercase() }
+      )
+      val profileChildren = mutableListOf<MediaMetadataCompat>()
+      sortedConfigs.forEach { cfg ->
+        val isActive = cfg.id == activeConfig?.id
+        val hostLabel = cfg.address.replace(Regex("^https?://", RegexOption.IGNORE_CASE), "").trimEnd('/')
+        val title = if (isActive) "✓ ${cfg.username}" else cfg.username
+        val subtitle = if (isActive) "Active profile · $hostLabel" else "Tap to switch · $hostLabel"
+        profileChildren += MediaMetadataCompat.Builder().apply {
+          putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, "${SWITCH_PROFILE_PREFIX}${cfg.id}")
+          putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
+          putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, title)
+          putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, subtitle)
+          putString(MediaMetadataCompat.METADATA_KEY_ARTIST, subtitle)
+          putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, getUriToDrawable(context, R.drawable.md_account_outline).toString())
+        }.build()
+      }
+      mediaIdToChildren[PROFILES_ROOT] = profileChildren
+    }
+
     // Populate Libraries & Recent children whenever libraries are available
     if (audioLibraries.isNotEmpty()) {
       audioLibraries.forEach { library ->
@@ -99,6 +135,22 @@ class BrowseTree(
     val activeTabs = configuredTabs?.takeIf { it.isNotEmpty() } ?: DEFAULT_ANDROID_AUTO_TABS
     val seenTabs = mutableSetOf<String>()
 
+    // If multiple profiles exist and "profiles" isn't a top-level tab, surface a quick switcher entry at the top of Libraries
+    if (hasMultipleProfiles && !activeTabs.contains("profiles")) {
+      val activeName = activeConfig?.username?.takeIf { it.isNotBlank() } ?: "Current"
+      val switchProfileShortcut = MediaMetadataCompat.Builder().apply {
+        putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, PROFILES_ROOT)
+        putString(MediaMetadataCompat.METADATA_KEY_TITLE, "Switch Profile ($activeName)")
+        putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, "Switch Profile ($activeName)")
+        putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, "${savedConfigs.size} profiles available")
+        putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "${savedConfigs.size} profiles available")
+        putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, getUriToDrawable(context, R.drawable.md_account_outline).toString())
+      }.build()
+      val libChildren = mediaIdToChildren[LIBRARIES_ROOT] ?: mutableListOf()
+      libChildren.add(0, switchProfileShortcut)
+      mediaIdToChildren[LIBRARIES_ROOT] = libChildren
+    }
+
     activeTabs.forEach { tabKey ->
       if (!seenTabs.add(tabKey)) return@forEach
       when (tabKey) {
@@ -113,12 +165,17 @@ class BrowseTree(
           }
         }
         "libraries" -> {
-          if (audioLibraries.isNotEmpty()) {
+          if (audioLibraries.isNotEmpty() || hasMultipleProfiles) {
             rootList += librariesMetadata
           }
         }
         "downloads" -> {
           rootList += downloadsMetadata
+        }
+        "profiles" -> {
+          if (savedConfigs.isNotEmpty()) {
+            rootList += profilesMetadata
+          }
         }
         "series" -> {
           buildLibrarySectionRootTab(
@@ -177,3 +234,5 @@ const val SERIES_ROOT = "__SERIES_ROOT__"
 const val AUTHORS_ROOT = "__AUTHORS_ROOT__"
 const val COLLECTIONS_ROOT = "__COLLECTIONS_ROOT__"
 const val DISCOVER_ROOT = "__DISCOVER_ROOT__"
+const val PROFILES_ROOT = "__PROFILES__"
+const val SWITCH_PROFILE_PREFIX = "__SWITCH_PROFILE__"

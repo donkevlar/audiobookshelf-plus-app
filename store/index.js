@@ -25,6 +25,7 @@ export const state = () => ({
   ereaderKeepProgress: false,
   ereaderFileId: null,
   showSideDrawer: false,
+  showProfileSwitcherModal: false,
   isNetworkListenerInit: false,
   serverSettings: null,
   serverBranding: null,
@@ -229,6 +230,9 @@ export const mutations = {
   },
   setShowSideDrawer(state, val) {
     state.showSideDrawer = val
+  },
+  setShowProfileSwitcherModal(state, val) {
+    state.showProfileSwitcherModal = !!val
   },
   setServerSettings(state, val) {
     state.serverSettings = val

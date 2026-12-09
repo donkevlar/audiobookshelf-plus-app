@@ -40,6 +40,7 @@ import com.audiobookshelf.app.media.getUriToAbsIconDrawable
 import com.audiobookshelf.app.media.getUriToDrawable
 import com.audiobookshelf.app.plugins.AbsLogger
 import com.audiobookshelf.app.server.ApiHandler
+import com.getcapacitor.JSObject
 import com.google.android.exoplayer2.*
 import com.google.android.exoplayer2.audio.AudioAttributes
 import com.google.android.exoplayer2.ext.mediasession.MediaSessionConnector
@@ -74,6 +75,25 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     var isUnmeteredNetwork = false
     var hasNetworkConnectivity = false // Not 100% reliable has internet
     var isSwitchingPlayer = false // Used when switching between cast player and exoplayer
+    @Volatile
+    private var activeInstance: PlayerNotificationService? = null
+
+    fun notifyAndroidAutoProfileChanged() {
+      val service = activeInstance ?: return
+      Handler(Looper.getMainLooper()).post {
+        try {
+          service.mediaManager.resetServerItemsForProfileSwitch()
+          service.forceReloadingAndroidAuto = true
+          service.notifyChildrenChanged(AUTO_BROWSE_ROOT)
+          service.notifyChildrenChanged(PROFILES_ROOT)
+          service.notifyChildrenChanged(CONTINUE_ROOT)
+          service.notifyChildrenChanged(LIBRARIES_ROOT)
+          service.notifyChildrenChanged(RECENTLY_ROOT)
+        } catch (e: Exception) {
+          Log.w("PlayerNotificationServ", "notifyAndroidAutoProfileChanged failed: ${e.message}")
+        }
+      }
+    }
   }
 
   private val tag = "PlayerNotificationServ"
@@ -196,6 +216,9 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
   // detach player
   override fun onDestroy() {
+    if (activeInstance === this) {
+      activeInstance = null
+    }
     try {
       val connectivityManager =
               getSystemService(ConnectivityManager::class.java) as ConnectivityManager
@@ -230,6 +253,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   override fun onCreate() {
     Log.d(tag, "onCreate")
     super.onCreate()
+    activeInstance = this
     ctx = this
 
     // Initialize Paper
@@ -1536,6 +1560,99 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     }
   }
 
+  private fun buildContinueListeningMediaItems(): MutableList<MediaBrowserCompat.MediaItem> {
+    val localBrowseItems: MutableList<MediaBrowserCompat.MediaItem> = mutableListOf()
+    mediaManager.serverItemsInProgress.forEach { itemInProgress ->
+      val progress: MediaProgressWrapper?
+      val mediaDescription: MediaDescriptionCompat
+      if (itemInProgress.episode != null) {
+        if (itemInProgress.isLocal) {
+          progress =
+                  DeviceManager.dbManager.getLocalMediaProgress(
+                          "${itemInProgress.libraryItemWrapper.id}-${itemInProgress.episode.id}"
+                  )
+        } else {
+          progress =
+                  mediaManager.serverUserMediaProgress.find {
+                    it.libraryItemId == itemInProgress.libraryItemWrapper.id &&
+                            it.episodeId == itemInProgress.episode.id
+                  }
+
+          // to show download icon
+          val localLibraryItem =
+                  DeviceManager.dbManager.getLocalPlayableLibraryItemByLId(
+                          itemInProgress.libraryItemWrapper.id
+                  )
+          localLibraryItem?.let { lli ->
+            val localEpisode =
+                    (lli.media as Podcast).episodes?.find {
+                      it.serverEpisodeId == itemInProgress.episode.id
+                    }
+            itemInProgress.episode.localEpisodeId = localEpisode?.id
+          }
+        }
+        mediaDescription =
+                itemInProgress.episode.getMediaDescription(
+                        itemInProgress.libraryItemWrapper,
+                        progress,
+                        ctx
+                )
+      } else {
+        if (itemInProgress.isLocal) {
+          progress =
+                  DeviceManager.dbManager.getLocalMediaProgress(
+                          itemInProgress.libraryItemWrapper.id
+                  )
+        } else {
+          progress =
+                  mediaManager.serverUserMediaProgress.find {
+                    it.libraryItemId == itemInProgress.libraryItemWrapper.id
+                  }
+
+          val localLibraryItem =
+                  DeviceManager.dbManager.getLocalPlayableLibraryItemByLId(
+                          itemInProgress.libraryItemWrapper.id
+                  )
+          (itemInProgress.libraryItemWrapper as LibraryItem).localLibraryItemId =
+                  localLibraryItem?.id // To show downloaded icon
+        }
+        mediaDescription = itemInProgress.libraryItemWrapper.getMediaDescription(progress, ctx)
+      }
+      localBrowseItems +=
+              MediaBrowserCompat.MediaItem(
+                      mediaDescription,
+                      MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
+              )
+    }
+    return localBrowseItems
+  }
+
+  private fun buildProfilePickerMediaItems(): MutableList<MediaBrowserCompat.MediaItem> {
+    val savedConfigs = DeviceManager.deviceData.serverConnectionConfigs
+    val activeConfig = DeviceManager.serverConnectionConfig ?: DeviceManager.deviceData.getLastServerConnectionConfig()
+    val activeAddr = activeConfig?.address?.trimEnd('/')?.lowercase() ?: ""
+    val sortedConfigs = savedConfigs.sortedWith(
+      compareByDescending<ServerConnectionConfig> { it.id == activeConfig?.id }
+        .thenByDescending { it.address.trimEnd('/').lowercase() == activeAddr }
+        .thenBy { it.username.lowercase() }
+    )
+    val items = mutableListOf<MediaBrowserCompat.MediaItem>()
+    sortedConfigs.forEach { cfg ->
+      val isActive = cfg.id == activeConfig?.id
+      val hostLabel = cfg.address.replace(Regex("^https?://", RegexOption.IGNORE_CASE), "").trimEnd('/')
+      val title = if (isActive) "✓ ${cfg.username}" else cfg.username
+      val subtitle = if (isActive) "Active profile · $hostLabel" else "Tap to switch · $hostLabel"
+      val desc = MediaDescriptionCompat.Builder()
+        .setMediaId("${SWITCH_PROFILE_PREFIX}${cfg.id}")
+        .setTitle(title)
+        .setSubtitle(subtitle)
+        .setIconUri(getUriToDrawable(ctx, R.drawable.md_account_outline))
+        .build()
+      items += MediaBrowserCompat.MediaItem(desc, MediaBrowserCompat.MediaItem.FLAG_BROWSABLE)
+    }
+    return items
+  }
+
   override fun onLoadChildren(
           parentMediaId: String,
           result: Result<MutableList<MediaBrowserCompat.MediaItem>>
@@ -1545,8 +1662,132 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     result.detach()
 
     // Prevent crashing if app is restarted while browsing
-    if ((parentMediaId != DOWNLOADS_ROOT && parentMediaId != AUTO_MEDIA_ROOT) && !firstLoadDone) {
+    if (
+            parentMediaId != DOWNLOADS_ROOT &&
+            parentMediaId != AUTO_MEDIA_ROOT &&
+            parentMediaId != PROFILES_ROOT &&
+            !parentMediaId.startsWith(SWITCH_PROFILE_PREFIX) &&
+            !firstLoadDone
+    ) {
       result.sendResult(null)
+      return
+    }
+
+    if (parentMediaId == PROFILES_ROOT) {
+      result.sendResult(buildProfilePickerMediaItems())
+      return
+    } else if (parentMediaId.startsWith(SWITCH_PROFILE_PREFIX)) {
+      val targetConfigId = parentMediaId.removePrefix(SWITCH_PROFILE_PREFIX)
+      val targetConfig = DeviceManager.deviceData.serverConnectionConfigs.find { it.id == targetConfigId }
+      if (targetConfig == null) {
+        AbsLogger.error(tag, "onLoadChildren: Profile config not found for id=$targetConfigId")
+        result.sendResult(mutableListOf())
+        return
+      }
+
+      val isAlreadyActive = DeviceManager.serverConnectionConfig?.id == targetConfig.id && firstLoadDone
+      if (isAlreadyActive) {
+        val items = buildContinueListeningMediaItems()
+        if (mediaManager.serverLibraries.isNotEmpty()) {
+          items += MediaBrowserCompat.MediaItem(
+            MediaDescriptionCompat.Builder()
+              .setMediaId(LIBRARIES_ROOT)
+              .setTitle("Browse ${targetConfig.username}'s Libraries")
+              .setIconUri(getUriToDrawable(ctx, R.drawable.icon_library_folder))
+              .build(),
+            MediaBrowserCompat.MediaItem.FLAG_BROWSABLE
+          )
+        }
+        result.sendResult(items)
+        return
+      }
+
+      AbsLogger.info(tag, "onLoadChildren: Switching Android Auto profile to ${targetConfig.name}")
+
+      val performSwitch = {
+        // Close current playback session while previous user's ServerConnectionConfig is still active
+        // so final progress sync & session close hit the previous user's session.
+        if (currentPlaybackSession != null) {
+          closePlayback(false)
+        }
+
+        DeviceManager.serverConnectionConfig = targetConfig
+        DeviceManager.deviceData.lastServerConnectionConfigId = targetConfig.id
+        DeviceManager.dbManager.saveDeviceData(DeviceManager.deviceData)
+        mediaManager.resetServerItemsForProfileSwitch()
+
+        // Sync phone UI if WebView is alive
+        if (ApiHandler.checkAbsDatabaseNotifyListenersInitted()) {
+          val payload = JSObject()
+          payload.put("serverConnectionConfigId", targetConfig.id)
+          ApiHandler.absDatabaseNotifyListeners("onProfileSwitched", payload)
+        }
+
+        mediaManager.loadAndroidAutoItems {
+          val finishSwitch = {
+            browseTree = BrowseTree(
+              this,
+              mediaManager.serverItemsInProgress,
+              mediaManager.serverLibraries,
+              mediaManager.allLibraryPersonalizationsDone
+            )
+            onBrowseTreeInitialized()
+            firstLoadDone = true
+            forceReloadingAndroidAuto = false
+
+            notifyChildrenChanged(AUTO_MEDIA_ROOT)
+            notifyChildrenChanged(PROFILES_ROOT)
+            notifyChildrenChanged(CONTINUE_ROOT)
+            notifyChildrenChanged(LIBRARIES_ROOT)
+            notifyChildrenChanged(RECENTLY_ROOT)
+
+            val quickItems = buildContinueListeningMediaItems()
+            if (mediaManager.serverLibraries.isNotEmpty()) {
+              quickItems += MediaBrowserCompat.MediaItem(
+                MediaDescriptionCompat.Builder()
+                  .setMediaId(LIBRARIES_ROOT)
+                  .setTitle("Browse ${targetConfig.username}'s Libraries")
+                  .setSubtitle("Switched to ${targetConfig.username}")
+                  .setIconUri(getUriToDrawable(ctx, R.drawable.icon_library_folder))
+                  .build(),
+                MediaBrowserCompat.MediaItem.FLAG_BROWSABLE
+              )
+            } else if (quickItems.isEmpty()) {
+              quickItems += MediaBrowserCompat.MediaItem(
+                MediaDescriptionCompat.Builder()
+                  .setMediaId(DOWNLOADS_ROOT)
+                  .setTitle("Switched to ${targetConfig.username}")
+                  .setSubtitle("Browse Downloads")
+                  .setIconUri(getUriToDrawable(ctx, R.drawable.exo_icon_downloaddone))
+                  .build(),
+                MediaBrowserCompat.MediaItem.FLAG_BROWSABLE
+              )
+            }
+            result.sendResult(quickItems)
+
+            if (mediaManager.serverLibraries.isNotEmpty()) {
+              mediaManager.populatePersonalizedDataForAllLibraries {
+                notifyChildrenChanged(AUTO_MEDIA_ROOT)
+                notifyChildrenChanged(RECENTLY_ROOT)
+              }
+            }
+          }
+
+          if (mediaManager.serverLibraries.isNotEmpty()) {
+            mediaManager.initializeInProgressItems {
+              finishSwitch()
+            }
+          } else {
+            finishSwitch()
+          }
+        }
+      }
+
+      if (Looper.myLooper() == Looper.getMainLooper()) {
+        performSwitch()
+      } else {
+        Handler(Looper.getMainLooper()).post { performSwitch() }
+      }
       return
     }
 
@@ -1579,70 +1820,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
       result.sendResult(localBrowseItems)
     } else if (parentMediaId == CONTINUE_ROOT) {
-      val localBrowseItems: MutableList<MediaBrowserCompat.MediaItem> = mutableListOf()
-      mediaManager.serverItemsInProgress.forEach { itemInProgress ->
-        val progress: MediaProgressWrapper?
-        val mediaDescription: MediaDescriptionCompat
-        if (itemInProgress.episode != null) {
-          if (itemInProgress.isLocal) {
-            progress =
-                    DeviceManager.dbManager.getLocalMediaProgress(
-                            "${itemInProgress.libraryItemWrapper.id}-${itemInProgress.episode.id}"
-                    )
-          } else {
-            progress =
-                    mediaManager.serverUserMediaProgress.find {
-                      it.libraryItemId == itemInProgress.libraryItemWrapper.id &&
-                              it.episodeId == itemInProgress.episode.id
-                    }
-
-            // to show download icon
-            val localLibraryItem =
-                    DeviceManager.dbManager.getLocalPlayableLibraryItemByLId(
-                            itemInProgress.libraryItemWrapper.id
-                    )
-            localLibraryItem?.let { lli ->
-              val localEpisode =
-                      (lli.media as Podcast).episodes?.find {
-                        it.serverEpisodeId == itemInProgress.episode.id
-                      }
-              itemInProgress.episode.localEpisodeId = localEpisode?.id
-            }
-          }
-          mediaDescription =
-                  itemInProgress.episode.getMediaDescription(
-                          itemInProgress.libraryItemWrapper,
-                          progress,
-                          ctx
-                  )
-        } else {
-          if (itemInProgress.isLocal) {
-            progress =
-                    DeviceManager.dbManager.getLocalMediaProgress(
-                            itemInProgress.libraryItemWrapper.id
-                    )
-          } else {
-            progress =
-                    mediaManager.serverUserMediaProgress.find {
-                      it.libraryItemId == itemInProgress.libraryItemWrapper.id
-                    }
-
-            val localLibraryItem =
-                    DeviceManager.dbManager.getLocalPlayableLibraryItemByLId(
-                            itemInProgress.libraryItemWrapper.id
-                    )
-            (itemInProgress.libraryItemWrapper as LibraryItem).localLibraryItemId =
-                    localLibraryItem?.id // To show downloaded icon
-          }
-          mediaDescription = itemInProgress.libraryItemWrapper.getMediaDescription(progress, ctx)
-        }
-        localBrowseItems +=
-                MediaBrowserCompat.MediaItem(
-                        mediaDescription,
-                        MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
-                )
-      }
-      result.sendResult(localBrowseItems)
+      result.sendResult(buildContinueListeningMediaItems())
     } else if (parentMediaId == AUTO_MEDIA_ROOT) {
       Log.d(tag, "Trying to initialize browseTree.")
       if (!this::browseTree.isInitialized || forceReloadingAndroidAuto) {

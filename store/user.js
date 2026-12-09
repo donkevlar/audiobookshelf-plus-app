@@ -226,6 +226,123 @@ export const actions = {
     }
 
     return userResponseData.user.accessToken
+  },
+  async switchProfile({ commit, rootGetters }, targetConfig) {
+    if (!targetConfig?.address) {
+      throw new Error('Invalid server connection config')
+    }
+
+    const customHeaders = targetConfig.customHeaders || {}
+    let authPayload = null
+    let nextAccessToken = targetConfig.token
+    let nextRefreshToken = targetConfig.refreshToken || null
+
+    // 1. Try existing access token via /api/authorize (fast path)
+    if (nextAccessToken) {
+      const authRes = await CapacitorHttp.post({
+        url: `${targetConfig.address}/api/authorize`,
+        headers: {
+          ...customHeaders,
+          Authorization: `Bearer ${nextAccessToken}`
+        },
+        connectTimeout: 8000,
+        data: {}
+      }).catch((err) => {
+        console.warn('[user] switchProfile /api/authorize failed', err)
+        return null
+      })
+
+      if (authRes?.status === 200 && authRes.data?.user) {
+        authPayload = authRes.data
+      }
+    }
+
+    // 2. If access token expired or missing, rotate via stored refresh token
+    if (!authPayload) {
+      const storedRefreshToken = nextRefreshToken || (targetConfig.id ? await this.$db.getRefreshToken(targetConfig.id) : null)
+      if (!storedRefreshToken) {
+        const err = new Error('Saved session expired. Please sign in again.')
+        err.requiresReauth = true
+        throw err
+      }
+
+      const refreshRes = await CapacitorHttp.post({
+        url: `${targetConfig.address}/auth/refresh`,
+        headers: {
+          ...customHeaders,
+          'Content-Type': 'application/json',
+          'x-refresh-token': storedRefreshToken
+        },
+        connectTimeout: 8000,
+        data: {}
+      }).catch((err) => {
+        console.error('[user] switchProfile /auth/refresh network error', err)
+        throw new Error('Unable to reach server')
+      })
+
+      if (refreshRes.status === 401 || !refreshRes.data?.user?.accessToken) {
+        const err = new Error('Saved session expired. Please sign in again.')
+        err.requiresReauth = true
+        throw err
+      }
+      if (refreshRes.status >= 400) {
+        throw new Error(typeof refreshRes.data === 'string' ? refreshRes.data : `HTTP ${refreshRes.status}`)
+      }
+
+      authPayload = refreshRes.data
+      nextAccessToken = refreshRes.data.user.accessToken
+      nextRefreshToken = refreshRes.data.user.refreshToken || storedRefreshToken
+    }
+
+    const { user, userDefaultLibraryId, serverSettings, ereaderDevices } = authPayload
+    if (!user) {
+      throw new Error('Invalid server auth response')
+    }
+
+    // Close active stream cleanly if open so old user playback does not bleed into new profile
+    if (rootGetters['getIsPlayerOpen']) {
+      this.$eventBus.$emit('close-stream')
+    }
+
+    // Disconnect old socket session before switching
+    this.$socket.logout()
+
+    const configToSave = {
+      ...targetConfig,
+      userId: user.id,
+      username: user.username,
+      token: nextAccessToken,
+      version: serverSettings?.version || targetConfig.version,
+      customHeaders
+    }
+    if (nextRefreshToken) {
+      configToSave.refreshToken = nextRefreshToken
+    }
+
+    const savedConfig = await this.$db.setServerConnectionConfig(configToSave)
+    const updatedDeviceData = await this.$db.getDeviceData()
+    if (updatedDeviceData) {
+      commit('setDeviceData', updatedDeviceData, { root: true })
+    }
+
+    commit('setServerSettings', serverSettings, { root: true })
+    commit('libraries/reset', null, { root: true })
+    commit('libraries/setEReaderDevices', ereaderDevices || [], { root: true })
+    if (userDefaultLibraryId) {
+      commit('libraries/setCurrentLibrary', userDefaultLibraryId, { root: true })
+      await this.$localStore.setLastLibraryId(userDefaultLibraryId)
+    }
+
+    commit('setUser', user)
+    commit('setAccessToken', savedConfig.token)
+    commit('setServerConnectionConfig', savedConfig)
+
+    this.$branding.applyFromServerSettings(serverSettings, savedConfig.address, user)
+    this.$socket.connect(savedConfig.address, savedConfig.token)
+
+    await AbsLogger.info({ tag: 'user', message: `Switched profile to ${savedConfig.name}` })
+    this.$eventBus.$emit('profile-switched', savedConfig)
+    return savedConfig
   }
 }
 

@@ -121,20 +121,27 @@ class AbsDatabase : Plugin() {
   fun setCurrentServerConnectionConfig(call:PluginCall) {
     Log.d(tag, "setCurrentServerConnectionConfig called")
     val serverConfigPayload = jacksonMapper.readValue<ServerConnConfigPayload>(call.data.toString())
-    var serverConnectionConfig = DeviceManager.deviceData.serverConnectionConfigs.find { it.id == serverConfigPayload.id }
-
-    val userId =  serverConfigPayload.userId
+    val userId = serverConfigPayload.userId
     val username = serverConfigPayload.username
     val serverVersion = serverConfigPayload.version
     val accessToken = serverConfigPayload.token
     val refreshToken = serverConfigPayload.refreshToken // Refresh only sent after login or refresh
 
+    val serverAddress = call.getString("address", "").toString()
+    val computedId = if (serverAddress.isNotEmpty() && username.isNotEmpty()) {
+      DeviceManager.getBase64Id("$serverAddress@$username")
+    } else {
+      null
+    }
+    var serverConnectionConfig = DeviceManager.deviceData.serverConnectionConfigs.find {
+      (serverConfigPayload.id != null && it.id == serverConfigPayload.id) || (computedId != null && it.id == computedId)
+    }
+    val previousConfigId = DeviceManager.serverConnectionConfig?.id
+
     GlobalScope.launch(Dispatchers.IO) {
       if (serverConnectionConfig == null) { // New Server Connection
-        val serverAddress = call.getString("address", "").toString()
-
         // Create new server connection config
-        val sscId = DeviceManager.getBase64Id("$serverAddress@$username")
+        val sscId = computedId ?: DeviceManager.getBase64Id("$serverAddress@$username")
         val sscIndex = DeviceManager.deviceData.serverConnectionConfigs.size
 
         // Store refresh token securely if provided
@@ -169,8 +176,9 @@ class AbsDatabase : Plugin() {
         }
 
         // Set last connection config
-        if (DeviceManager.deviceData.lastServerConnectionConfigId != serverConfigPayload.id) {
-          DeviceManager.deviceData.lastServerConnectionConfigId = serverConfigPayload.id
+        val resolvedId = serverConnectionConfig?.id ?: serverConfigPayload.id
+        if (DeviceManager.deviceData.lastServerConnectionConfigId != resolvedId) {
+          DeviceManager.deviceData.lastServerConnectionConfigId = resolvedId
           shouldSave = true
         }
 
@@ -178,6 +186,9 @@ class AbsDatabase : Plugin() {
       }
 
       DeviceManager.serverConnectionConfig = serverConnectionConfig
+      if (previousConfigId != serverConnectionConfig?.id) {
+        com.audiobookshelf.app.player.PlayerNotificationService.notifyAndroidAutoProfileChanged()
+      }
       call.resolve(JSObject(jacksonMapper.writeValueAsString(DeviceManager.serverConnectionConfig)))
     }
   }
