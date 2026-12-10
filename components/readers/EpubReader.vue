@@ -442,6 +442,7 @@ export default {
 
       // EPUB3 Media Overlays state
       epub3Manifest: null,
+      isLoadingManifest: false,
       /** @type {Epub3OverlaySync|null} */
       overlaySync: null,
       activeAudioSource: null, // 'embedded' | 'audiobook' | null
@@ -497,6 +498,11 @@ export default {
     isAudiobookPlaying(playing) {
       if (playing && this.overlaySync && this.activeAudioSource === 'audiobook') {
         this.startAudiobookPoll()
+      }
+    },
+    '$store.state.networkConnected'(connected) {
+      if (connected && !this.hasReadAlongBar && !this.isDestroyed && !this.isLoadingManifest) {
+        this.loadEpub3Manifest()
       }
     }
   },
@@ -1077,10 +1083,20 @@ export default {
       return `${serverAddress}${trackPath}${tokenParam}`
     },
 
+    hasLibraryItemAudioTracks() {
+      return !!(
+        this.localLibraryItem?.media?.tracks?.length ||
+        this.localLibraryItem?.media?.numTracks > 0 ||
+        this.libraryItem?.media?.tracks?.length ||
+        this.libraryItem?.media?.numTracks > 0 ||
+        this.libraryItem?.media?.duration > 0
+      )
+    },
+
     applyEpub3Manifest(manifest) {
       if (!manifest || !manifest.hasMediaOverlays || this.isDestroyed) return
 
-      const hasLocalAudio = !!(this.localLibraryItem?.media?.tracks?.length || this.libraryItem?.media?.tracks?.length)
+      const hasLocalAudio = this.hasLibraryItemAudioTracks()
       if (hasLocalAudio && !manifest.hasAudiobookAudio) {
         manifest = { ...manifest, hasAudiobookAudio: true }
       }
@@ -1128,56 +1144,103 @@ export default {
       })
     },
 
+    async fetchServerEpub3Manifest() {
+      if (!this.serverLibraryItemId || !this.$store.state.networkConnected) return null
+
+      const primarySourceParam = this.isLocal ? '' : `?source=${this.manifestSourceQuery}`
+      const urlsToTry = [`/api/items/${this.serverLibraryItemId}/epub3/manifest${primarySourceParam}`]
+      // If opened via /ebook (e.g. from a stale/minified item) on a book with a linked EPUB3, fall back to default manifest endpoint
+      if (primarySourceParam === '?source=ebook' && (this.libraryItem?.hasEpub3 || this.libraryItem?.epub3File)) {
+        urlsToTry.push(`/api/items/${this.serverLibraryItemId}/epub3/manifest`)
+      }
+
+      const retryDelays = [0, 1500, 3500]
+      for (const reqUrl of urlsToTry) {
+        for (let attempt = 0; attempt < retryDelays.length; attempt++) {
+          if (this.isDestroyed) return null
+          if (retryDelays[attempt] > 0) {
+            await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]))
+            if (this.isDestroyed) return null
+          }
+          try {
+            const res = await this.$axios.$get(reqUrl, { timeout: 30000 })
+            if (res && res.hasMediaOverlays) {
+              return res
+            }
+            // Server definitively replied that this source has no media overlays — try next URL if any
+            break
+          } catch (error) {
+            const status = error?.response?.status
+            if (status === 404 || status === 403) {
+              // Not transient — try fallback URL (if any) without retrying this same URL
+              break
+            }
+            console.warn(`[EpubReader] Manifest fetch attempt ${attempt + 1} failed for ${reqUrl}`, error?.message || error)
+          }
+        }
+      }
+      return null
+    },
+
     async loadEpub3Manifest() {
       if (this.isSupplementaryEbook) return
       if (!this.$store.getters['user/getUserCanAccessEpub3ReadAlong']) return
+      if (this.isLoadingManifest || this.hasReadAlongBar) return
 
-      const cacheKey = `epub3Manifest-${this.serverLibraryItemId || this.libraryItemId}`
-      let manifest = null
+      this.isLoadingManifest = true
+      try {
+        const cacheKey = `epub3Manifest-${this.serverLibraryItemId || this.libraryItemId}`
+        let manifest = null
 
-      // 1. Try server manifest when online (and cache it for offline use)
-      if (this.serverLibraryItemId && this.$store.state.networkConnected) {
-        try {
-          const sourceParam = this.isLocal ? '' : `?source=${this.manifestSourceQuery}`
-          const res = await this.$axios.$get(`/api/items/${this.serverLibraryItemId}/epub3/manifest${sourceParam}`)
-          if (res && res.hasMediaOverlays) {
-            manifest = res
-            try {
-              localStorage.setItem(cacheKey, JSON.stringify(res))
-            } catch (e) {}
-          }
-        } catch (error) {
-          if (error?.response?.status && error.response.status !== 404) {
-            console.warn('[EpubReader] Failed to load EPUB3 manifest from server', error)
+        // 1. Try server manifest when online (with retry on transient errors, and cache for offline use)
+        manifest = await this.fetchServerEpub3Manifest()
+        if (manifest) {
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify(manifest))
+          } catch (e) {}
+        }
+
+        // 2. Fall back to cached manifest in localStorage
+        if (!manifest && cacheKey) {
+          try {
+            const cached = localStorage.getItem(cacheKey)
+            if (cached) {
+              const parsed = JSON.parse(cached)
+              if (parsed && parsed.hasMediaOverlays) manifest = parsed
+            }
+          } catch (e) {}
+        }
+
+        // 3. Fall back to parsing OPF + SMIL directly from the in-memory EPUB archive (works offline AND recovers if server manifest timed out!)
+        if (!manifest && this.book) {
+          try {
+            await this.book.ready
+            if (this.isDestroyed) return
+            const hasLocalAudio = this.hasLibraryItemAudioTracks()
+            const parsedLocal = await parseLocalEpub3Manifest(this.book, hasLocalAudio)
+            if (parsedLocal && parsedLocal.hasMediaOverlays) {
+              // On streamed ?lite=1 EPUBs, embedded audio entries are stripped from the zip, so mark embedded audio available for server streaming
+              if (!this.isLocal && !parsedLocal.hasEmbeddedAudio && parsedLocal.audioTracks?.length && (this.libraryItem?.hasEpub3 || this.libraryItem?.epub3File)) {
+                parsedLocal.hasEmbeddedAudio = true
+                parsedLocal.audioTracks = parsedLocal.audioTracks.map((t, idx) => ({
+                  ...t,
+                  index: t.index ?? idx,
+                  existsInArchive: true,
+                  contentUrl: `/api/items/${this.serverLibraryItemId}/epub3/audio/${t.index ?? idx}`
+                }))
+              }
+              manifest = parsedLocal
+            }
+          } catch (err) {
+            console.warn('[EpubReader] Failed to parse local EPUB3 manifest', err)
           }
         }
-      }
 
-      // 2. Fall back to cached manifest in localStorage
-      if (!manifest && cacheKey) {
-        try {
-          const cached = localStorage.getItem(cacheKey)
-          if (cached) {
-            const parsed = JSON.parse(cached)
-            if (parsed && parsed.hasMediaOverlays) manifest = parsed
-          }
-        } catch (e) {}
+        if (this.isDestroyed || !manifest) return
+        this.applyEpub3Manifest(manifest)
+      } finally {
+        this.isLoadingManifest = false
       }
-
-      // 3. For local EPUB3 archives, parse OPF + SMIL directly from the downloaded archive (works 100% offline!)
-      if (!manifest && this.isLocal && this.book) {
-        try {
-          await this.book.ready
-          if (this.isDestroyed) return
-          const hasLocalAudio = !!(this.localLibraryItem?.media?.tracks?.length || this.libraryItem?.media?.tracks?.length)
-          manifest = await parseLocalEpub3Manifest(this.book, hasLocalAudio)
-        } catch (err) {
-          console.warn('[EpubReader] Failed to parse local EPUB3 manifest', err)
-        }
-      }
-
-      if (this.isDestroyed || !manifest) return
-      this.applyEpub3Manifest(manifest)
     },
 
     getAudiobookPlayId() {
