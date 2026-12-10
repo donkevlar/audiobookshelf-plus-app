@@ -22,7 +22,7 @@
     </div>
 
     <!-- ereader -->
-    <component v-if="readerComponentName" ref="readerComponent" :is="readerComponentName" :url="ebookUrl" :library-item="selectedLibraryItem" :is-local="isLocal" :keep-progress="keepProgress" :showing-toolbar="showingToolbar" @touchstart="touchstart" @touchend="touchend" @loaded="readerLoaded" @highlights-updated="onHighlightsUpdated" @read-along-changed="onReadAlongChanged" @hook:mounted="readerMounted" />
+    <component v-if="readerComponentName" ref="readerComponent" :is="readerComponentName" :url="ebookUrl" :library-item="selectedLibraryItem" :is-local="isLocal" :keep-progress="keepProgress" :showing-toolbar="showingToolbar" @touchstart="touchstart" @touchend="touchend" @loaded="readerLoaded" @highlights-updated="onHighlightsUpdated" @read-along-changed="onReadAlongChanged" @setting-changed="onReaderSettingChanged" @hook:mounted="readerMounted" />
 
     <!-- table of contents & highlights modal -->
     <modals-fullscreen-modal v-model="showTOCModal" :theme="ereaderTheme">
@@ -176,12 +176,6 @@
                       {{ item.text }}
                     </button>
                   </div>
-                </div>
-                <div class="flex items-center mb-5">
-                  <div class="w-32 shrink-0 pr-2">
-                    <p class="text-sm">{{ $strings.LabelChapterTrack || 'Chapter Track' }}</p>
-                  </div>
-                  <ui-toggle-btns v-model="ereaderSettings.readAlongChapterTrack" name="read-along-chapter-track" :items="onOffToggleButtonItems" @input="settingsUpdated" />
                 </div>
                 <div class="flex items-start mb-6">
                   <div class="w-32 shrink-0 pr-2 pt-2">
@@ -505,6 +499,11 @@ export default {
     readerLoaded(data) {
       if (this.isComic) {
         this.comicHasMetadata = data.hasMetadata
+      }
+    },
+    onReaderSettingChanged({ key, value } = {}) {
+      if (key && key in this.ereaderSettings) {
+        this.$set(this.ereaderSettings, key, value)
       }
     },
     clickMetadataBtn() {

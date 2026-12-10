@@ -115,7 +115,7 @@
       </div>
     </div>
 
-    <!-- Read-Along Options Popover (Highlight, Auto-follow, Sentence jump, Sync Offset, Audio Source) -->
+    <!-- Read-Along Options Popover (Highlight, Auto-follow, Chapter Track, Sentence jump, Sync Offset, Audio Source) -->
     <div
       v-if="showOffsetMenu && hasReadAlongBar"
       class="fixed right-3 z-40 w-72 rounded-lg bg-bg text-fg border border-border shadow-2xl p-3 space-y-3"
@@ -153,6 +153,17 @@
           <span>Auto-follow</span>
         </button>
       </div>
+
+      <!-- Chapter Track toggle -->
+      <button
+        type="button"
+        class="w-full flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md border text-xs font-medium transition-colors"
+        :class="ereaderSettings.readAlongChapterTrack ? 'bg-accent/20 border-accent/60 text-accent' : 'bg-primary border-border text-fg-muted'"
+        @click.stop="toggleChapterTrack"
+      >
+        <span class="material-symbols text-base">linear_scale</span>
+        <span>{{ $strings.LabelChapterTrack || 'Chapter Track' }}</span>
+      </button>
 
       <!-- Sentence navigation -->
       <div class="grid grid-cols-2 gap-2">
@@ -838,12 +849,23 @@ export default {
         stored.readAlongHighlight = next
         localStorage.setItem('ereaderSettings', JSON.stringify(stored))
       } catch (e) {}
+      this.$emit('setting-changed', { key: 'readAlongHighlight', value: next })
       this.applyTheme()
       if (!next) {
         this.clearCurrentHighlight()
       } else if (this.activeCue) {
         this.highlightCue(this.activeCue, { scrollIfNeeded: false })
       }
+    },
+    toggleChapterTrack() {
+      const next = !this.ereaderSettings.readAlongChapterTrack
+      this.$set(this.ereaderSettings, 'readAlongChapterTrack', next)
+      try {
+        const stored = JSON.parse(localStorage.getItem('ereaderSettings') || '{}')
+        stored.readAlongChapterTrack = next
+        localStorage.setItem('ereaderSettings', JSON.stringify(stored))
+      } catch (e) {}
+      this.$emit('setting-changed', { key: 'readAlongChapterTrack', value: next })
     },
     goToChapter(href) {
       this.closePopovers()
