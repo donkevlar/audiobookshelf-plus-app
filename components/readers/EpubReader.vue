@@ -218,6 +218,18 @@
         </div>
       </div>
 
+      <!-- Reader Settings -->
+      <div class="pt-2 border-t border-border">
+        <button
+          type="button"
+          class="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-primary border border-border text-xs text-fg font-medium"
+          @click.stop="openReaderSettings"
+        >
+          <span class="material-symbols text-base">settings</span>
+          <span>{{ $strings.HeaderEreaderSettings || 'E-Reader Settings' }}</span>
+        </button>
+      </div>
+
       <!-- Close bottom audiobook mini-player without closing EPUB reader -->
       <div v-if="isPlayerOpen" class="pt-2 border-t border-border">
         <button
@@ -369,10 +381,13 @@
     </div>
 
     <!-- Standard bottom location/progress bar (shown when Read-Along bar is not active) -->
-    <div v-else class="fixed left-0 h-8 w-full px-4 flex items-center" :class="isLightTheme ? 'bg-white text-black' : isDarkTheme ? 'bg-[#232323] text-white/80' : 'bg-black text-white/80'" :style="{ bottom: isPlayerOpen ? '120px' : '0px' }">
+    <div v-else class="fixed left-0 h-8 w-full px-4 flex items-center gap-2" :class="isLightTheme ? 'bg-white text-black' : isDarkTheme ? 'bg-[#232323] text-white/80' : 'bg-black text-white/80'" :style="{ bottom: isPlayerOpen ? '120px' : '0px' }" @touchstart.stop @touchend.stop @mousedown.stop @mouseup.stop>
       <p v-if="totalLocations" class="text-xs text-slate-600">Location {{ currentLocationNum }} of {{ totalLocations }}</p>
       <div class="flex-grow" />
       <p class="text-xs">{{ progress }}%</p>
+      <button type="button" aria-label="E-Reader settings" class="inline-flex items-center justify-center p-1 -mr-1 opacity-80 hover:opacity-100" @click.stop="openReaderSettings">
+        <span class="material-symbols text-lg">settings</span>
+      </button>
     </div>
   </div>
 </template>
@@ -872,6 +887,10 @@ export default {
         localStorage.setItem('ereaderSettings', JSON.stringify(stored))
       } catch (e) {}
       this.$emit('setting-changed', { key: 'readAlongChapterTrack', value: next })
+    },
+    openReaderSettings() {
+      this.closePopovers()
+      this.$emit('open-settings')
     },
     goToChapter(href) {
       this.closePopovers()

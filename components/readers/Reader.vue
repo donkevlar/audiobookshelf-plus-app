@@ -10,9 +10,6 @@
         <button v-if="isComic || isEpub" type="button" class="inline-flex mx-2" @click.stop="clickTOCBtn">
           <span class="material-symbols text-2xl text-fg">format_list_bulleted</span>
         </button>
-        <button v-if="isEpub" type="button" class="inline-flex mx-2" @click.stop="clickSettingsBtn">
-          <span class="material-symbols text-2xl text-fg">settings</span>
-        </button>
         <button v-if="comicHasMetadata" type="button" class="inline-flex mx-2" @click.stop="clickMetadataBtn">
           <span class="material-symbols text-2xl text-fg">more</span>
         </button>
@@ -22,7 +19,7 @@
     </div>
 
     <!-- ereader -->
-    <component v-if="readerComponentName" ref="readerComponent" :is="readerComponentName" :url="ebookUrl" :library-item="selectedLibraryItem" :is-local="isLocal" :keep-progress="keepProgress" :showing-toolbar="showingToolbar" @touchstart="touchstart" @touchend="touchend" @loaded="readerLoaded" @highlights-updated="onHighlightsUpdated" @read-along-changed="onReadAlongChanged" @setting-changed="onReaderSettingChanged" @hook:mounted="readerMounted" />
+    <component v-if="readerComponentName" ref="readerComponent" :is="readerComponentName" :url="ebookUrl" :library-item="selectedLibraryItem" :is-local="isLocal" :keep-progress="keepProgress" :showing-toolbar="showingToolbar" @touchstart="touchstart" @touchend="touchend" @loaded="readerLoaded" @highlights-updated="onHighlightsUpdated" @read-along-changed="onReadAlongChanged" @setting-changed="onReaderSettingChanged" @open-settings="clickSettingsBtn" @hook:mounted="readerMounted" />
 
     <!-- table of contents & highlights modal -->
     <modals-fullscreen-modal v-model="showTOCModal" :theme="ereaderTheme">
