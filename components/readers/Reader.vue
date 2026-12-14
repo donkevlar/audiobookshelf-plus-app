@@ -140,12 +140,6 @@
               </div>
               <ui-toggle-btns v-model="ereaderSettings.navigateWithVolumeWhilePlaying" name="navigate-volume-playing" :items="onOffToggleButtonItems" @input="settingsUpdated" />
             </div>
-            <div class="flex items-center mb-6">
-              <div class="w-32">
-                <p class="text-sm">{{ $strings.LabelKeepScreenAwake }}</p>
-              </div>
-              <ui-toggle-btns v-model="ereaderSettings.keepScreenAwake" name="keep-awake" :items="onOffToggleButtonItems" @input="settingsUpdated" />
-            </div>
 
             <!-- EPUB3 Read-Along Settings -->
             <template v-if="isEpub">
@@ -224,7 +218,7 @@ export default {
         textStroke: 0,
         navigateWithVolume: 'none',
         navigateWithVolumeWhilePlaying: false,
-        keepScreenAwake: false,
+        keepScreenAwake: true,
         readAlongHighlight: true,
         readAlongHighlightColor: 'yellow',
         readAlongChapterTrack: false,
@@ -645,7 +639,7 @@ export default {
     },
     async initKeepScreenAwake() {
       try {
-        if (this.ereaderSettings.keepScreenAwake) {
+        if (this.show) {
           await KeepAwake.keepAwake()
           console.log('Reader keep screen awake enabled')
         } else {
@@ -656,10 +650,16 @@ export default {
         console.error('Failed to init keep screen awake', error)
       }
     },
+    onVisibilityChange() {
+      if (document.visibilityState === 'visible' && this.show) {
+        this.initKeepScreenAwake()
+      }
+    },
     registerListeners() {
       this.$eventBus.$on('close-ebook', this.closeEvt)
       document.body.addEventListener('touchstart', this.touchstart)
       document.body.addEventListener('touchend', this.touchend)
+      document.addEventListener('visibilitychange', this.onVisibilityChange)
       this.initWatchVolume()
       this.initKeepScreenAwake()
     },
@@ -667,6 +667,7 @@ export default {
       this.$eventBus.$off('close-ebook', this.closeEvt)
       document.body.removeEventListener('touchstart', this.touchstart)
       document.body.removeEventListener('touchend', this.touchend)
+      document.removeEventListener('visibilitychange', this.onVisibilityChange)
       VolumeButtons.clearWatch().catch((error) => {
         console.error('Failed to clear volume watch', error)
       })
