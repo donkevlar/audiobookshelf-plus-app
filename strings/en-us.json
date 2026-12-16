@@ -164,6 +164,7 @@
   "LabelEpub3PrevChapter": "Previous chapter",
   "LabelEpub3PrevSentence": "Previous sentence",
   "LabelEpub3ReadAlong": "Read-Along",
+  "LabelStatsMinutesReadAlong": "Minutes Read-Along",
   "LabelEpub3SpeedPresets": "Speed presets",
   "LabelEpub3SpeedPresetsHelp": "Comma-separated speeds (e.g. 1, 1.2, 1.25, 1.5)",
   "LabelEpub3SwitchAudioSource": "Switch audio source",

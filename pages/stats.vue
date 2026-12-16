@@ -7,7 +7,7 @@
       {{ $strings.HeaderYourStats }}
     </h1>
 
-    <div class="flex text-center justify-center">
+    <div class="flex flex-wrap text-center justify-center">
       <div class="flex p-2">
         <div class="px-3">
           <p class="text-4xl md:text-5xl font-bold">{{ $formatNumber(userItemsFinished.length) }}</p>
@@ -28,6 +28,13 @@
           <p class="text-xs md:text-sm text-fg-muted">{{ $strings.LabelStatsMinutesListening }}</p>
         </div>
       </div>
+
+      <div v-if="userCanAccessEpub3ReadAlong || totalMinutesReadAlong > 0" class="flex p-2">
+        <div class="px-1">
+          <p class="text-4xl md:text-5xl font-bold">{{ $formatNumber(totalMinutesReadAlong) }}</p>
+          <p class="text-xs md:text-sm text-fg-muted">{{ $strings.LabelStatsMinutesReadAlong || 'Minutes Read-Along' }}</p>
+        </div>
+      </div>
     </div>
     <div class="flex flex-col md:flex-row overflow-hidden max-w-full">
       <stats-daily-listening-chart :listening-stats="listeningStats" class="lg:scale-100 transform scale-90 px-0" />
@@ -43,7 +50,10 @@
               <p class="text-sm text-fg-muted w-8 min-w-8">{{ index + 1 }}.&nbsp;</p>
               <div class="w-56">
                 <p class="text-sm text-fg truncate">{{ item.mediaMetadata ? item.mediaMetadata.title : '' }}</p>
-                <p class="text-xs text-fg-muted">{{ $dateDistanceFromNow(item.updatedAt) }}</p>
+                <p class="text-xs text-fg-muted">
+                  {{ $dateDistanceFromNow(item.updatedAt) }}
+                  <span v-if="item.mediaPlayer === 'epub3-read-along'" class="ml-1 px-1 py-0.5 rounded bg-yellow-400/20 text-yellow-400 text-[10px] font-semibold uppercase tracking-wide">{{ $strings.LabelEpub3ReadAlong || 'Read-Along' }}</span>
+                </p>
               </div>
               <div class="w-16 min-w-16 text-right">
                 <p class="text-xs font-bold">{{ $elapsedPretty(item.timeListening) }}</p>
@@ -79,6 +89,9 @@ export default {
     user() {
       return this.$store.state.user.user
     },
+    userCanAccessEpub3ReadAlong() {
+      return this.$store.getters['user/getUserCanAccessEpub3ReadAlong']
+    },
     username() {
       return this.user ? this.user.username : ''
     },
@@ -98,6 +111,10 @@ export default {
     totalMinutesListening() {
       if (!this.listeningStats) return 0
       return Math.round(this.listeningStats.totalTime / 60)
+    },
+    totalMinutesReadAlong() {
+      if (!this.listeningStats) return 0
+      return Math.round((this.listeningStats.readAlongTime || 0) / 60)
     },
     totalDaysListened() {
       if (!this.listeningStats) return 0
