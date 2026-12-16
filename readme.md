@@ -20,13 +20,19 @@
 ## ✨ What's New in Audiobookshelf Plus Android
 
 - **EPUB3 Read-Along (Streaming & Offline)**
-  - Synchronized spoken-text highlighting, embedded & audiobook audio source switching, mobile-optimized bottom player bar, and quick close for the audiobook mini-player
-  - Fast `?lite=1` EPUB loading with download progress overlay, volume-button navigation disabled by default in Read-Along, and full offline SMIL/archive audio playback
+  - Synchronized spoken-text highlighting, embedded & audiobook audio source switching, click-to-seek vs. drag-to-highlight detection with **Play from here**, mobile-optimized bottom player bar, and quick close for the audiobook mini-player
+  - Fast `?lite=1` EPUB loading with download progress overlay, resilient manifest loading with retries, always-keep-screen-awake while reading, **Read-Along** library filter, **Read-Along** playback session & **Minutes Read-Along** stats sync, and full offline SMIL/archive audio playback
+- **Multi-Profile Switching & Parental PIN**
+  - Netflix-style **"Who's listening?"** profile switcher in the side drawer with numeric PIN keypad and Kid Profile lock support
+  - Android Auto profile switching while preserving the active user profile across cold launches and network transitions
+- **Audible, Personal 5-Star & Server Ratings**
+  - Audible star badges & full customer reviews modal (with per-device hide toggle), personal 1–5 star ratings, and server-wide average ratings
+  - Filter libraries by **My Rating**, **Server Rating**, or **Audible Rating**, and sort by **Audible Rating** or **Server Rating**
 - **Server Branding & Per-User Color Themes**
   - Automatically syncs server title, logo, and 12 built-in color themes (plus custom hex palette), cached locally to prevent startup flash
   - Per-user and admin-global Color Theme picker directly in Settings
 - **Customizable Android Auto**
-  - Customizable and reorderable Android Auto navigation tabs (`Continue`, `Recent`, `Libraries`, `Downloads`, `Series`, `Authors`, `Collections`, `Discover`) configurable in Settings
+  - Customizable and reorderable Android Auto navigation tabs (`Continue`, `Recent`, `Libraries`, `Downloads`, `Profiles`, `Series`, `Authors`, `Collections`, `Discover`) configurable in Settings
   - Supports custom Home shelves in Android Auto and ensures EPUB3-only downloads do not appear as playable audio downloads
 - **Optimized Audiobook Streaming (ExoPlayer)**
   - Audiobook-tuned buffering (`60s` min, `5 min` max, `1.5s` start, `3s` rebuffer, and `60s` RAM back-buffer for instant zero-network rewinds and auto-rewind)
