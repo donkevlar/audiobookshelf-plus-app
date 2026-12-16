@@ -802,7 +802,10 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
         var hasValidConn = false
         var lookupMediaProgress = true
 
-        if (!serverConfigIdUsed.isNullOrEmpty() && serverConfigLastPing > 0L && System.currentTimeMillis() - serverConfigLastPing < 5000) {
+        if (!serverConfigIdUsed.isNullOrEmpty() &&
+            DeviceManager.serverConnectionConfig?.id == serverConfigIdUsed &&
+            serverConfigLastPing > 0L &&
+            System.currentTimeMillis() - serverConfigLastPing < 5000) {
             Log.d(tag, "checkSetValidServerConnectionConfig last ping less than a 5 seconds ago")
           hasValidConn = true
           lookupMediaProgress = false
@@ -810,26 +813,37 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
           serverUserMediaProgress = mutableListOf()
         }
 
-        if (!hasValidConn) {
-          // First check if the current selected config is pingable
-          DeviceManager.serverConnectionConfig?.let {
-            hasValidConn = checkServerConnection(it)
-            Log.d(
-              tag,
-              "checkSetValidServerConnectionConfig: Current config ${DeviceManager.serverAddress} is pingable? $hasValidConn"
-            )
+        val preferredConfig = DeviceManager.serverConnectionConfig
+          ?: DeviceManager.deviceData.getLastServerConnectionConfig()
+
+        if (!hasValidConn && preferredConfig != null) {
+          // Always check the active / last-used profile first (including on cold Android Auto launch
+          // when DeviceManager.serverConnectionConfig is still null).
+          hasValidConn = checkServerConnection(preferredConfig)
+          Log.d(
+            tag,
+            "checkSetValidServerConnectionConfig: Preferred config ${preferredConfig.name} is pingable? $hasValidConn"
+          )
+          if (hasValidConn) {
+            DeviceManager.serverConnectionConfig = preferredConfig
           }
         }
 
-        if (!hasValidConn) {
-          // Loop through available configs and check if can connect
-          for (config: ServerConnectionConfig in DeviceManager.deviceData.serverConnectionConfigs) {
+        if (!hasValidConn && preferredConfig != null) {
+          // Only fall back to alternate configs belonging to the SAME user (e.g., LAN vs WAN address
+          // for the same server account). Never silently switch to a different user's profile.
+          val sameUserConfigs = DeviceManager.deviceData.serverConnectionConfigs.filter { config ->
+            config.id != preferredConfig.id &&
+              preferredConfig.userId.isNotBlank() &&
+              config.userId == preferredConfig.userId
+          }
+          for (config: ServerConnectionConfig in sameUserConfigs) {
             val result = checkServerConnection(config)
 
             if (result) {
               hasValidConn = true
               DeviceManager.serverConnectionConfig = config
-              Log.d(tag, "checkSetValidServerConnectionConfig: Set server connection config ${DeviceManager.serverConnectionConfigId}")
+              Log.d(tag, "checkSetValidServerConnectionConfig: Fallback to same-user config ${DeviceManager.serverConnectionConfigId}")
               break
             }
           }

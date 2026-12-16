@@ -1661,12 +1661,12 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
     result.detach()
 
-    // Prevent crashing if app is restarted while browsing
+    // Prevent crashing if app is restarted while browsing (and prevent a stale head-unit
+    // browse restore on __SWITCH_PROFILE__ from switching profiles before root finishes loading)
     if (
             parentMediaId != DOWNLOADS_ROOT &&
             parentMediaId != AUTO_MEDIA_ROOT &&
             parentMediaId != PROFILES_ROOT &&
-            !parentMediaId.startsWith(SWITCH_PROFILE_PREFIX) &&
             !firstLoadDone
     ) {
       result.sendResult(null)
