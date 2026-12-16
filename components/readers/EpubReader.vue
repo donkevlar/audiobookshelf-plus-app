@@ -41,6 +41,16 @@
         :style="{ backgroundColor: swatch.hex }"
         @click.stop="applyUserHighlight(swatch.id)"
       ></button>
+      <button
+        v-if="pendingSelection.cue && hasReadAlongBar"
+        type="button"
+        aria-label="Play from here"
+        class="px-2 py-1 rounded bg-white/10 active:bg-white/20 flex items-center gap-1"
+        @click.stop="playFromPendingSelection"
+      >
+        <span class="material-symbols fill text-base">play_arrow</span>
+        <span>Play</span>
+      </button>
       <button type="button" aria-label="Copy selected text" class="px-2 py-1 rounded bg-white/10 active:bg-white/20 flex items-center" @click.stop="copyPendingSelection">
         <span class="material-symbols text-base">content_copy</span>
       </button>
@@ -993,12 +1003,22 @@ export default {
         const text = selection ? selection.toString().trim() : ''
         if (!text) return
         this.closePopovers()
+        const cue = this.findCueForSelection(selection, contents)
         this.pendingSelection = {
           cfiRange,
           text: text.slice(0, 500),
-          contents
+          contents,
+          cue
         }
       } catch (e) {}
+    },
+
+    playFromPendingSelection() {
+      const cue = this.pendingSelection?.cue
+      this.dismissPendingSelection()
+      if (cue) {
+        this.seekToCue(cue)
+      }
     },
 
     applyUserHighlight(colorId) {
@@ -1893,20 +1913,86 @@ export default {
       return this.findCueForTargetInSection(targetNode, sectionHref, doc)
     },
 
+    findCueForSelection(selection, contents) {
+      if (!this.overlaySync || !this.overlaySync.hasCues || !selection || selection.rangeCount === 0) return null
+      const doc = contents?.document
+      if (!doc) return null
+      const spineItem = this.book?.spine?.get?.(contents.sectionIndex)
+      const sectionHref = spineItem?.href || contents?.section?.href || ''
+      if (!sectionHref) return null
+
+      const range = selection.getRangeAt(0)
+      const startNode = range.startContainer?.nodeType === 3 ? range.startContainer.parentElement : range.startContainer
+      const directCue = this.findCueForTargetInSection(startNode, sectionHref, doc)
+      if (directCue) return directCue
+
+      const root = range.commonAncestorContainer?.nodeType === 3 ? range.commonAncestorContainer.parentElement : range.commonAncestorContainer
+      if (root && typeof root.querySelectorAll === 'function') {
+        const candidates = root.querySelectorAll('[id]')
+        for (const el of candidates) {
+          try {
+            if (range.intersectsNode(el)) {
+              const cue = this.overlaySync.findCueByFragment(sectionHref, el.id)
+              if (cue) return cue
+            }
+          } catch (e) {}
+        }
+      }
+      return null
+    },
+
     attachIframeClickHandler(section, view) {
       const doc = view?.document
       if (!doc || this.iframeClickHandlers.has(view)) return
+
+      let pointerDown = null
+
+      const mousedownHandler = (event) => {
+        pointerDown = {
+          x: event.clientX,
+          y: event.clientY,
+          time: Date.now()
+        }
+      }
+
+      const touchstartHandler = (event) => {
+        const touch = event?.touches?.[0]
+        if (touch) {
+          pointerDown = {
+            x: touch.clientX,
+            y: touch.clientY,
+            time: Date.now()
+          }
+        }
+      }
 
       const handler = (event) => {
         if (this.showChapterPicker || this.showSpeedMenu || this.showOffsetMenu) {
           this.closePopovers()
         }
-        if (!this.overlaySync || !this.overlaySync.hasCues) return
         if (event.target?.closest?.('a[href]')) return
-        const selection = view.window?.getSelection?.()
-        if (selection && selection.toString().trim().length > 0) return
 
+        const down = pointerDown
+        pointerDown = null
+        const dragDist = down ? Math.hypot(event.clientX - down.x, event.clientY - down.y) : 0
+        const pressDuration = down ? Date.now() - down.time : 0
+        const selection = view.window?.getSelection?.()
+        const hasSelection = Boolean(selection && selection.toString().trim().length > 0)
+
+        // Preserve intentional drag-selections, double/triple-click selections, and long-press selections
+        if (dragDist >= 5 || event.detail >= 2 || (hasSelection && pressDuration >= 400)) {
+          return
+        }
+
+        // Genuine single click/tap (< 5px): clear any stale or accidental selection so phrase seeking works immediately
+        if (hasSelection) {
+          try {
+            selection.removeAllRanges()
+          } catch (e) {}
+        }
         this.pendingSelection = null
+
+        if (!this.overlaySync || !this.overlaySync.hasCues) return
 
         const cue = this.findCueForTargetInSection(event.target, section.href, doc)
         if (cue) {
@@ -1914,14 +2000,18 @@ export default {
         }
       }
 
+      doc.addEventListener('mousedown', mousedownHandler)
+      doc.addEventListener('touchstart', touchstartHandler, { passive: true })
       doc.addEventListener('click', handler)
-      this.iframeClickHandlers.set(view, { doc, handler })
+      this.iframeClickHandlers.set(view, { doc, mousedownHandler, touchstartHandler, handler })
     },
 
     detachIframeClickHandler(view) {
       const entry = this.iframeClickHandlers.get(view)
       if (!entry) return
       try {
+        if (entry.mousedownHandler) entry.doc.removeEventListener('mousedown', entry.mousedownHandler)
+        if (entry.touchstartHandler) entry.doc.removeEventListener('touchstart', entry.touchstartHandler)
         entry.doc.removeEventListener('click', entry.handler)
       } catch (e) {}
       this.iframeClickHandlers.delete(view)
@@ -2221,7 +2311,8 @@ export default {
             if (event?.touches?.[0]) {
               this.iframeTouchStart = {
                 x: event.touches[0].screenX,
-                y: event.touches[0].screenY
+                y: event.touches[0].screenY,
+                time: Date.now()
               }
             }
             this.$emit('touchstart', event)
@@ -2232,12 +2323,9 @@ export default {
               const dx = Math.abs(event.changedTouches[0].screenX - this.iframeTouchStart.x)
               const dy = Math.abs(event.changedTouches[0].screenY - this.iframeTouchStart.y)
               const dist = Math.sqrt(dx * dx + dy * dy)
-              if (dist < 30 && this.findCueForTouchTarget(event.target)) {
-                const win = event.target?.ownerDocument?.defaultView
-                const sel = win?.getSelection?.()
-                if (!sel || !sel.toString().trim()) {
-                  return
-                }
+              const elapsed = Date.now() - (this.iframeTouchStart.time || 0)
+              if (dist < 30 && elapsed < 350 && this.findCueForTouchTarget(event.target)) {
+                return
               }
             }
             this.$emit('touchend', event)
