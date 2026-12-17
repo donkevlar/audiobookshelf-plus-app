@@ -58,10 +58,14 @@
       </div>
     </div>
 
-    <!-- Read-Along EPUB3 badge -->
-    <div v-if="hasReadAlong && !collapsedSeries && !isPodcast" class="absolute bottom-1.5 left-1.5 z-20 flex items-center gap-0.5 rounded px-1.5 py-0.5 bg-black/80 text-yellow-400 shadow" :style="{ fontSize: Math.max(0.6, sizeMultiplier * 0.65) + 'rem' }">
-      <span class="material-symbols" :style="{ fontSize: Math.max(0.75, sizeMultiplier * 0.85) + 'rem' }">auto_stories</span>
-      <span class="font-semibold text-white leading-none">EPUB3</span>
+    <!-- Read-Along badge -->
+    <div
+      v-if="hasReadAlong && !collapsedSeries && !isPodcast"
+      class="absolute z-20 flex items-center gap-0.5 rounded px-1.5 py-0.5 bg-black/80 text-amber-400 shadow pointer-events-none"
+      :style="{ top: (rssFeed ? 2.15 : 0.375) * sizeMultiplier + 'rem', left: 0.375 * sizeMultiplier + 'rem', fontSize: Math.max(0.6, sizeMultiplier * 0.65) + 'rem' }"
+    >
+      <span class="material-symbols leading-none" :style="{ fontSize: Math.max(0.75, sizeMultiplier * 0.85) + 'rem' }">auto_stories</span>
+      <span class="font-semibold text-white leading-none">Read-Along</span>
     </div>
 
     <!-- Audible Rating Badge -->
@@ -71,7 +75,7 @@
     </div>
 
     <!-- Personal & Server Rating Badges -->
-    <div v-if="(personalRating || serverRatingAverage) && !collapsedSeries && !isPodcast" class="absolute left-1.5 z-20 flex items-center gap-1 pointer-events-none" :style="{ bottom: hasReadAlong ? '1.75rem' : '0.375rem', fontSize: Math.max(0.6, sizeMultiplier * 0.65) + 'rem' }">
+    <div v-if="(personalRating || serverRatingAverage) && !collapsedSeries && !isPodcast" class="absolute bottom-1.5 left-1.5 z-20 flex items-center gap-1 pointer-events-none" :style="{ fontSize: Math.max(0.6, sizeMultiplier * 0.65) + 'rem' }">
       <div v-if="personalRating" class="flex items-center gap-0.5 rounded px-1.5 py-0.5 bg-black/80 shadow">
         <span class="material-symbols fill text-emerald-400 leading-none" :style="{ fontSize: Math.max(0.72, sizeMultiplier * 0.8) + 'rem' }">star</span>
         <span class="font-semibold text-white leading-none">{{ personalRating }}</span>
