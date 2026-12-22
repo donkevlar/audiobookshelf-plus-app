@@ -39,10 +39,21 @@ export const actions = {
       console.error('libraries/fetch - User not set')
       return false
     }
+    if (!libraryId) {
+      console.warn('libraries/fetch - Library ID not set')
+      return false
+    }
+
+    const requestUserId = rootState.user.user.id
+    const requestConfigId = rootState.user.serverConnectionConfig?.id || null
 
     return this.$nativeHttp
       .get(`/api/libraries/${libraryId}?include=filterdata`)
       .then((data) => {
+        if (rootState.user?.user?.id !== requestUserId || (requestConfigId && rootState.user?.serverConnectionConfig?.id !== requestConfigId)) {
+          console.warn('[libraries/fetch] Ignoring stale library fetch after profile switch')
+          return false
+        }
         const library = data.library
         const filterData = data.filterdata
         const issues = data.issues || 0
@@ -76,15 +87,24 @@ export const actions = {
       return false
     }
 
+    const requestUserId = rootState.user.user.id
+    const requestConfigId = rootState.user.serverConnectionConfig?.id || null
+
     return this.$nativeHttp
       .get(`/api/libraries`)
       .then((data) => {
+        if (rootState.user?.user?.id !== requestUserId || (requestConfigId && rootState.user?.serverConnectionConfig?.id !== requestConfigId)) {
+          console.warn('[libraries/load] Ignoring stale libraries list after profile switch')
+          return false
+        }
         // TODO: Server release 2.2.9 changed response to an object. Remove after a few releases
         const libraries = data.libraries || data
 
         // Set current library if not already set or was not returned in results
         if (libraries.length && (!state.currentLibraryId || !libraries.find(li => li.id == state.currentLibraryId))) {
           commit('setCurrentLibrary', libraries[0].id)
+        } else if (!libraries.length) {
+          commit('setCurrentLibrary', null)
         }
 
         commit('set', libraries)
@@ -93,7 +113,9 @@ export const actions = {
       })
       .catch((error) => {
         console.error('Failed', error)
-        commit('set', [])
+        if (rootState.user?.user?.id === requestUserId) {
+          commit('set', [])
+        }
         return false
       })
   },
@@ -111,6 +133,10 @@ export const mutations = {
     state.lastLoad = 0
     state.currentLibraryId = null
     state.libraries = []
+    state.filterData = null
+    state.issues = 0
+    state.numUserPlaylists = 0
+    state.showModal = false
   },
   setCurrentLibrary(state, val) {
     state.currentLibraryId = val

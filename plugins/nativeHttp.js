@@ -69,6 +69,13 @@ export default function ({ store, $db, $socket }, inject) {
           throw new Error('No server connection available')
         }
 
+        // Guard against stale 401 refresh from a previous profile after profile switch
+        const activeConfigId = store.state.user?.serverConnectionConfig?.id
+        if (activeConfigId && activeConfigId !== serverConnectionConfig.id) {
+          console.warn(`[nativeHttp] Ignoring stale 401 refresh for previous profile ${serverConnectionConfig.id} (active: ${activeConfigId})`)
+          throw new Error('Stale request from previous profile')
+        }
+
         // Get refresh token from secure storage
         const refreshToken = await $db.getRefreshToken(serverConnectionConfig.id)
         if (!refreshToken) {
@@ -173,6 +180,13 @@ export default function ({ store, $db, $socket }, inject) {
           throw new Error('No server connection config ID available')
         }
 
+        // Abort if user switched profiles while refresh was in-flight
+        const activeConfigId = store.state.user?.serverConnectionConfig?.id
+        if (activeConfigId && activeConfigId !== serverConnectionConfig.id) {
+          console.warn(`[nativeHttp] Skipping updateTokens for previous profile ${serverConnectionConfig.id} (active: ${activeConfigId})`)
+          return
+        }
+
         // Update the config with new tokens
         const updatedConfig = {
           ...serverConnectionConfig,
@@ -211,6 +225,11 @@ export default function ({ store, $db, $socket }, inject) {
      */
     async handleRefreshFailure(serverConnectionConfigId) {
       try {
+        const activeConfigId = store.state.user?.serverConnectionConfig?.id
+        if (serverConnectionConfigId && activeConfigId && activeConfigId !== serverConnectionConfigId) {
+          console.warn(`[nativeHttp] Skipping refresh failure logout for previous profile ${serverConnectionConfigId} (active: ${activeConfigId})`)
+          return
+        }
         console.log('[nativeHttp] Handling refresh failure - logging out user')
 
         // Clear store

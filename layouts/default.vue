@@ -2,7 +2,7 @@
   <div class="w-full layout-wrapper bg-bg">
     <app-appbar />
     <div id="content" class="overflow-hidden relative" :class="isPlayerOpen ? 'playerOpen' : ''">
-      <Nuxt :key="`${currentLang}_${activeUserId}`" />
+      <Nuxt :key="`${currentLang}_${activeProfileKey}`" />
     </div>
     <app-audio-player-container ref="streamContainer" />
     <modals-libraries-modal />
@@ -24,6 +24,7 @@ export default {
   data() {
     return {
       inittingLibraries: false,
+      initLibrariesSeq: 0,
       hasMounted: false,
       disconnectTime: 0,
       socketDisconnectedTime: 0,
@@ -130,6 +131,10 @@ export default {
     },
     activeUserId() {
       return this.user?.id || ''
+    },
+    activeProfileKey() {
+      const cfgId = this.$store.state.user.serverConnectionConfig?.id || ''
+      return `${this.activeUserId}_${cfgId}`
     },
     currentLibraryId() {
       return this.$store.state.libraries.currentLibraryId
@@ -239,9 +244,10 @@ export default {
         serverConfig.token = this.$store.getters['user/getToken'] || serverConfig.token
       }
 
-      // Set library - Use last library if set and available fallback to default user library
+      // Set library - Use last library if set and available to this user, fallback to default user library
       const lastLibraryId = await this.$localStore.getLastLibraryId()
-      if (lastLibraryId && (!user.librariesAccessible.length || user.librariesAccessible.includes(lastLibraryId))) {
+      const canAccessLastLibrary = lastLibraryId && (user.permissions?.accessAllLibraries || (user.librariesAccessible || []).includes(lastLibraryId))
+      if (canAccessLastLibrary) {
         this.$store.commit('libraries/setCurrentLibrary', lastLibraryId)
       } else if (userDefaultLibraryId) {
         this.$store.commit('libraries/setCurrentLibrary', userDefaultLibraryId)
@@ -272,16 +278,25 @@ export default {
       this.$toast.error('Socket connection error: ' + err.message)
     },
     async initLibraries() {
-      if (this.inittingLibraries) {
-        return
-      }
+      const seq = ++this.initLibrariesSeq
       this.inittingLibraries = true
-      await this.$store.dispatch('libraries/load')
+      try {
+        await this.$store.dispatch('libraries/load')
+        if (seq !== this.initLibrariesSeq) return
 
-      AbsLogger.info({ tag: 'default', message: `initLibraries loading library ${this.currentLibraryName}` })
-      await this.$store.dispatch('libraries/fetch', this.currentLibraryId)
-      this.$eventBus.$emit('library-changed')
-      this.inittingLibraries = false
+        if (this.currentLibraryId) {
+          AbsLogger.info({ tag: 'default', message: `initLibraries loading library ${this.currentLibraryName || this.currentLibraryId}` })
+          await this.$store.dispatch('libraries/fetch', this.currentLibraryId)
+          if (seq !== this.initLibrariesSeq) return
+        }
+        this.$eventBus.$emit('library-changed', this.currentLibraryId)
+      } catch (error) {
+        console.error('[default] initLibraries failed', error)
+      } finally {
+        if (seq === this.initLibrariesSeq) {
+          this.inittingLibraries = false
+        }
+      }
     },
     async syncLocalSessions(isFirstSync) {
       if (!this.user) {
@@ -399,11 +414,12 @@ export default {
       document.documentElement.lang = code
     },
     async onProfileSwitched() {
+      // Navigate back to Home first so item/library views from the previous profile don't fire forbidden fetches
+      if (this.$route.path !== '/bookshelf') {
+        await this.$router.replace('/bookshelf').catch(() => {})
+      }
       await this.initLibraries()
       await this.syncLocalSessions(false)
-      if (this.$route.path !== '/bookshelf') {
-        this.$router.replace('/bookshelf')
-      }
     },
     async onNativeProfileSwitched(payload) {
       const targetConfigId = payload?.serverConnectionConfigId
@@ -416,7 +432,7 @@ export default {
       const targetConfig = (dd.serverConnectionConfigs || []).find((c) => c.id === targetConfigId)
       if (!targetConfig) return
       try {
-        await this.$store.dispatch('user/switchProfile', { config: targetConfig, justLoggedIn: true })
+        await this.$store.dispatch('user/switchProfile', { config: targetConfig, fromNativeSwitch: true })
       } catch (err) {
         AbsLogger.error({ tag: 'default', message: `onNativeProfileSwitched failed: ${err?.message || err}` })
       }

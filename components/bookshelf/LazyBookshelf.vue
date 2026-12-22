@@ -215,7 +215,9 @@ export default {
             }
           }
         }
+        return true
       }
+      return false
     },
     async loadPage(page) {
       if (!this.currentLibraryId) {
@@ -223,7 +225,10 @@ export default {
         return
       }
       this.pagesLoaded[page] = true
-      await this.fetchEntities(page)
+      const loaded = await this.fetchEntities(page)
+      if (!loaded) {
+        this.pagesLoaded[page] = false
+      }
     },
     mountEntites(fromIndex, toIndex) {
       for (let i = fromIndex; i < toIndex; i++) {
@@ -441,9 +446,8 @@ export default {
 
       if (this.hasFilter) {
         this.clearFilter()
-      } else {
-        this.resetEntities()
       }
+      this.resetEntities()
     },
     libraryItemAdded(libraryItem) {
       console.log('libraryItem added', libraryItem)

@@ -47,6 +47,7 @@ export default {
       lastServerFetch: 0,
       lastServerFetchLibraryId: null,
       lastLocalFetch: 0,
+      fetchSeq: 0,
       localLibraryItems: [],
       isLoading: false
     }
@@ -206,13 +207,12 @@ export default {
 
       return categories
     },
-    async fetchCategories() {
-      console.log(`[categories] fetchCategories networkConnected=${this.networkConnected}, lastServerFetch=${this.lastServerFetch}, lastLocalFetch=${this.lastLocalFetch}`)
+    async fetchCategories(force = false) {
+      console.log(`[categories] fetchCategories force=${force}, networkConnected=${this.networkConnected}, lastServerFetch=${this.lastServerFetch}, lastLocalFetch=${this.lastLocalFetch}`)
 
-      // TODO: Find a better way to keep the shelf up-to-date with local vs server library because this is a disaster
       const isConnectedToServerWithInternet = this.user && this.currentLibraryId && this.networkConnected
       if (isConnectedToServerWithInternet) {
-        if (this.lastServerFetch && Date.now() - this.lastServerFetch < 5000 && this.lastServerFetchLibraryId == this.currentLibraryId) {
+        if (!force && this.lastServerFetch && Date.now() - this.lastServerFetch < 5000 && this.lastServerFetchLibraryId == this.currentLibraryId) {
           console.log(`[categories] fetchCategories server fetch was ${Date.now() - this.lastServerFetch}ms ago so not doing it.`)
           return
         } else {
@@ -222,7 +222,7 @@ export default {
           this.lastLocalFetch = 0
         }
       } else {
-        if (this.lastLocalFetch && Date.now() - this.lastLocalFetch < 5000) {
+        if (!force && this.lastLocalFetch && Date.now() - this.lastLocalFetch < 5000) {
           console.log(`[categories] fetchCategories local fetch was ${Date.now() - this.lastLocalFetch}ms ago so not doing it.`)
           return
         } else {
@@ -233,24 +233,45 @@ export default {
         }
       }
 
+      const seq = ++this.fetchSeq
+      const requestLibraryId = this.currentLibraryId
+      const requestUserId = this.user?.id || null
+      const activeConfigId = this.$store.state.user?.serverConnectionConfig?.id || null
+      const isKidProfile = Boolean(this.user?.parentalControls?.enabled && this.user?.parentalControls?.isKidProfile)
       this.isLoading = true
 
-      // Set local library items first
-      this.localLibraryItems = await this.$db.getLocalLibraryItems()
+      // Filter local library items strictly to the active profile so another profile's downloads never bleed across profiles
+      const allLocalItems = await this.$db.getLocalLibraryItems()
+      if (seq !== this.fetchSeq || (requestUserId && this.user?.id !== requestUserId)) return
+      this.localLibraryItems = (allLocalItems || []).filter((lli) => {
+        if (!lli.serverConnectionConfigId && !lli.serverUserId) {
+          return !isKidProfile
+        }
+        if (activeConfigId && lli.serverConnectionConfigId) {
+          return lli.serverConnectionConfigId === activeConfigId
+        }
+        if (requestUserId && lli.serverUserId) {
+          return lli.serverUserId === requestUserId
+        }
+        return false
+      })
       const localCategories = this.getLocalMediaItemCategories()
-      this.shelves = localCategories
-      console.log('[categories] Local shelves set', this.shelves.length, this.lastLocalFetch)
 
       if (isConnectedToServerWithInternet) {
-        const categories = await this.$nativeHttp.get(`/api/libraries/${this.currentLibraryId}/personalized?minified=1&include=rssfeed,numEpisodesIncomplete,collections`, { connectTimeout: 10000 }).catch((error) => {
+        let fetchFailed = false
+        const categories = await this.$nativeHttp.get(`/api/libraries/${requestLibraryId}/personalized?minified=1&include=rssfeed,numEpisodesIncomplete,collections`, { connectTimeout: 10000 }).catch((error) => {
           console.error('[categories] Failed to fetch categories', error)
-          return []
+          fetchFailed = true
+          return null
         })
-        if (!categories.length) {
-          // Failed to load categories so use local shelves
+        if (seq !== this.fetchSeq || (requestUserId && this.user?.id !== requestUserId)) return
+
+        if (fetchFailed || !Array.isArray(categories)) {
+          // Server request actually failed -> fall back to this profile's local shelves only
           console.warn(`[categories] Failed to get server categories so using local categories`)
           this.lastServerFetch = 0
           this.lastLocalFetch = Date.now()
+          this.shelves = localCategories
           this.isLoading = false
           console.log('[categories] Local shelves set from failure', this.shelves.length, this.lastLocalFetch)
           return
@@ -272,18 +293,24 @@ export default {
           return cat
         })
 
-        // Only add the local shelf with the same media type
+        // Only add the local shelf with the same media type (and only for the active profile)
         const localShelves = localCategories.filter((cat) => cat.type === this.currentLibraryMediaType && !cat.localOnly)
         this.shelves.push(...localShelves)
         console.log('[categories] Server shelves set', this.shelves.length, this.lastServerFetch)
+      } else {
+        this.shelves = localCategories
+        console.log('[categories] Local shelves set', this.shelves.length, this.lastLocalFetch)
       }
 
-      this.isLoading = false
+      if (seq === this.fetchSeq) {
+        this.isLoading = false
+      }
     },
     libraryChanged() {
       if (this.currentLibraryId) {
         console.log(`[categories] libraryChanged so fetching categories`)
-        this.fetchCategories()
+        this.lastServerFetch = 0
+        this.fetchCategories(true)
       }
     },
     audiobookAdded(audiobook) {

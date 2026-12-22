@@ -158,9 +158,10 @@ export default {
         this.notifyOnReady()
       }
     },
-    closeStreamOnly() {
-      // If user logs out or disconnects from server and not playing local
-      if (this.$refs.audioPlayer && !this.$refs.audioPlayer.isLocalPlayMethod) {
+    closeStreamOnly(payload) {
+      // Close playback if streaming, or if explicitly closing for a profile switch (including local playback)
+      const forceCloseLocal = Boolean(payload?.forceCloseLocal)
+      if (this.$refs.audioPlayer && (forceCloseLocal || !this.$refs.audioPlayer.isLocalPlayMethod)) {
         this.$refs.audioPlayer.closePlayback()
       }
     },

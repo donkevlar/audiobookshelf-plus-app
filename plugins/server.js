@@ -58,8 +58,16 @@ class ServerSocket extends EventEmitter {
   }
 
   logout() {
-    if (this.socket) this.socket.disconnect()
-    this.removeListeners()
+    if (this.socket) {
+      this.socket.disconnect()
+      this.removeListeners()
+      this.socket = null
+    }
+    this.connected = false
+    this.isAuthenticated = false
+    if (this.$store) {
+      this.$store.commit('setSocketConnected', false)
+    }
   }
 
   setSocketListeners() {
@@ -144,6 +152,11 @@ class ServerSocket extends EventEmitter {
 
   onUserItemProgressUpdated(payload) {
     console.log('[SOCKET] User Item Progress Updated', JSON.stringify(payload))
+    const activeUserId = this.$store.state.user?.user?.id
+    if (payload?.data?.userId && activeUserId && payload.data.userId !== activeUserId) {
+      console.warn(`[SOCKET] Ignoring progress update for another user ${payload.data.userId} (active: ${activeUserId})`)
+      return
+    }
     this.$store.commit('user/updateUserMediaProgress', payload.data)
     this.emit('user_media_progress_updated', payload)
   }

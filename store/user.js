@@ -228,10 +228,11 @@ export const actions = {
 
     return userResponseData.user.accessToken
   },
-  async switchProfile({ state, commit, rootGetters }, payload) {
+  async switchProfile({ state, commit, dispatch, rootGetters }, payload) {
     const targetConfig = payload?.config ? payload.config : payload
     const pin = payload?.pin || null
-    const skipPinCheck = Boolean(payload?.justLoggedIn)
+    const skipRefresh = Boolean(payload?.justLoggedIn)
+    const fromNativeSwitch = Boolean(payload?.fromNativeSwitch)
 
     if (!targetConfig?.address) {
       throw new Error('Invalid server connection config')
@@ -246,18 +247,21 @@ export const actions = {
     const storedRefreshToken = nextRefreshToken || (targetConfig.id ? await this.$db.getRefreshToken(targetConfig.id) : null)
 
     // 1. Prefer /auth/refresh when switching between saved profiles so server-side Profile Switch PIN is enforced
-    if (storedRefreshToken && !skipPinCheck) {
+    //    and expired access tokens are refreshed cleanly (including switches initiated from Android Auto).
+    if (storedRefreshToken && !skipRefresh) {
       const refreshHeaders = {
         ...customHeaders,
         'Content-Type': 'application/json',
-        'x-refresh-token': storedRefreshToken,
-        'x-profile-switch': 'true'
+        'x-refresh-token': storedRefreshToken
       }
-      if (currentAccessToken) {
-        refreshHeaders['Authorization'] = `Bearer ${currentAccessToken}`
-      }
-      if (pin) {
-        refreshHeaders['x-profile-pin'] = String(pin).trim()
+      if (!fromNativeSwitch) {
+        refreshHeaders['x-profile-switch'] = 'true'
+        if (currentAccessToken) {
+          refreshHeaders['Authorization'] = `Bearer ${currentAccessToken}`
+        }
+        if (pin) {
+          refreshHeaders['x-profile-pin'] = String(pin).trim()
+        }
       }
 
       const refreshRes = await CapacitorHttp.post({
@@ -326,10 +330,14 @@ export const actions = {
       throw new Error('Invalid server auth response')
     }
 
-    // Close active stream cleanly if open so old user playback does not bleed into new profile
+    // Close active stream/local player and open e-reader so previous profile's content never bleeds into the new profile
     if (rootGetters['getIsPlayerOpen']) {
-      this.$eventBus.$emit('close-stream')
+      this.$eventBus.$emit('close-stream', { forceCloseLocal: true })
     }
+    commit('setShowReader', false, { root: true })
+    commit('setLastBookshelfScrollData', {}, { root: true })
+    commit('setLastItemScrollData', {}, { root: true })
+    commit('globals/setLastSearch', null, { root: true })
 
     // Disconnect old socket session before switching
     this.$socket.logout()
@@ -346,8 +354,16 @@ export const actions = {
       configToSave.refreshToken = nextRefreshToken
     }
 
+    // Complete all async storage writes BEFORE committing the synchronous store switch
+    // so <Nuxt :key> never remounts in a split-brain state (old token + new libraryId or vice versa).
     const savedConfig = await this.$db.setServerConnectionConfig(configToSave)
     const updatedDeviceData = await this.$db.getDeviceData()
+    await this.$localStore.setLastLibraryId(userDefaultLibraryId || '')
+    // Reset active library filter (e.g. explicit/tags/authors from previous profile) so new profile's Library tab loads cleanly
+    if (state.settings?.mobileFilterBy && state.settings.mobileFilterBy !== 'all') {
+      await dispatch('updateUserSettings', { mobileFilterBy: 'all' })
+    }
+
     if (updatedDeviceData) {
       commit('setDeviceData', updatedDeviceData, { root: true })
     }
@@ -357,19 +373,19 @@ export const actions = {
     commit('libraries/setEReaderDevices', ereaderDevices || [], { root: true })
     if (userDefaultLibraryId) {
       commit('libraries/setCurrentLibrary', userDefaultLibraryId, { root: true })
-      await this.$localStore.setLastLibraryId(userDefaultLibraryId)
     }
 
-    commit('setUser', user)
     commit('setAccessToken', savedConfig.token)
     commit('setServerConnectionConfig', savedConfig)
+    commit('setUser', user)
     saveMobileProfileMeta(savedConfig.id, user)
 
     this.$branding.applyFromServerSettings(serverSettings, savedConfig.address, user)
     this.$socket.connect(savedConfig.address, savedConfig.token)
 
-    await AbsLogger.info({ tag: 'user', message: `Switched profile to ${savedConfig.name}` })
+    // Emit profile-switched synchronously (do not await AbsLogger before emitting) so layout runs initLibraries immediately
     this.$eventBus.$emit('profile-switched', savedConfig)
+    AbsLogger.info({ tag: 'user', message: `Switched profile to ${savedConfig.name}` }).catch(() => {})
     return savedConfig
   }
 }
